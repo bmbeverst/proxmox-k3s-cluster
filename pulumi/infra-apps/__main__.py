@@ -657,6 +657,8 @@ snapshot_controller = k8s.helm.v3.Release(
 )
 
 # Not a CustomResource: VolumeSnapshotClass has no spec, and CustomResource only takes one.
+# Delete (not Retain): VolSync removes its per-sync snapshots, and Retain would leave a
+# Released VolumeSnapshotContent plus its LINSTOR snapshot behind on every run.
 linstor_snapshot_class = k8s.yaml.v2.ConfigGroup(
     "linstor-snapshot-class",
     objs=[
@@ -665,7 +667,7 @@ linstor_snapshot_class = k8s.yaml.v2.ConfigGroup(
             "kind": "VolumeSnapshotClass",
             "metadata": {"name": "linstor-snap"},
             "driver": "linstor.csi.linbit.com",
-            "deletionPolicy": "Retain",
+            "deletionPolicy": "Delete",
         }
     ],
     opts=ResourceOptions(depends_on=[snapshot_controller]),
