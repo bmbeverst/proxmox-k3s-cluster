@@ -27,20 +27,7 @@ GHOST_URL = f"http://{GHOST_LB_IP}"
 def register(namespace):
     """Create workload, PVC, LB Service."""
 
-    # Content at /var/lib/ghost/content, SQLite inside. linstor-r2.
-    ghost_storage = k8s.core.v1.PersistentVolumeClaim(
-        "ghost-content",
-        metadata=ObjectMetaArgs(name="ghost-content", namespace=NAMESPACE),
-        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="linstor-r2",
-            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
-                requests={"storage": "2Gi"},
-            ),
-        ),
-        opts=pulumi.ResourceOptions(depends_on=[namespace]),
-    )
-
+    # Content at /var/lib/ghost/content, SQLite inside, on the LVM thin pool.
     ghost_storage_lvm = k8s.core.v1.PersistentVolumeClaim(
         "ghost-content-lvm",
         metadata=ObjectMetaArgs(name="ghost-content-lvm", namespace=NAMESPACE),
@@ -135,7 +122,7 @@ def register(namespace):
                 ),
             ),
         ),
-        opts=pulumi.ResourceOptions(depends_on=[namespace, ghost_storage]),
+        opts=pulumi.ResourceOptions(depends_on=[namespace, ghost_storage_lvm]),
     )
 
     # LoadBalancer on static kube-vip VIP
