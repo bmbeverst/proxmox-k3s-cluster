@@ -41,6 +41,19 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
+    ghost_storage_lvm = k8s.core.v1.PersistentVolumeClaim(
+        "ghost-content-lvm",
+        metadata=ObjectMetaArgs(name="ghost-content-lvm", namespace=NAMESPACE),
+        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
+            access_modes=["ReadWriteOnce"],
+            storage_class_name="linstor-r2-snap",
+            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
+                requests={"storage": "2Gi"},
+            ),
+        ),
+        opts=pulumi.ResourceOptions(depends_on=[namespace]),
+    )
+
     ghost = k8s.apps.v1.Deployment(
         "ghost",
         metadata=ObjectMetaArgs(name="ghost", namespace=NAMESPACE),
