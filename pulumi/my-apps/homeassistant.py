@@ -108,20 +108,6 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
-    # Retained messages and broker state.
-    mosquitto_storage = k8s.core.v1.PersistentVolumeClaim(
-        "mosquitto-data",
-        metadata=ObjectMetaArgs(name="mosquitto-data", namespace=NAMESPACE),
-        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="linstor-r2",
-            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
-                requests={"storage": MOSQUITTO_DATA_SIZE},
-            ),
-        ),
-        opts=pulumi.ResourceOptions(depends_on=[namespace]),
-    )
-
     # RWO: Recreate so two brokers never share the data volume.
     mosquitto = k8s.apps.v1.Deployment(
         "mosquitto",
@@ -263,7 +249,6 @@ def register(namespace):
                 mosquitto_auth,
                 mosquitto_config,
                 mosquitto_passwd,
-                mosquitto_storage,
                 mosquitto_tls,
             ],
             ignore_changes=[
@@ -309,6 +294,7 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace, mosquitto]),
     )
 
+    # Retained messages and broker state.
     mosquitto_storage_lvm = k8s.core.v1.PersistentVolumeClaim(
         "mosquitto-data-lvm",
         metadata=ObjectMetaArgs(name="mosquitto-data-lvm", namespace=NAMESPACE),
@@ -323,19 +309,6 @@ def register(namespace):
     )
 
     # Onboarding writes configuration.yaml; never seed it from a ConfigMap.
-    home_assistant_storage = k8s.core.v1.PersistentVolumeClaim(
-        "home-assistant-config",
-        metadata=ObjectMetaArgs(name="home-assistant-config", namespace=NAMESPACE),
-        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="linstor-r2",
-            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
-                requests={"storage": HOME_ASSISTANT_DATA_SIZE},
-            ),
-        ),
-        opts=pulumi.ResourceOptions(depends_on=[namespace]),
-    )
-
     home_assistant_storage_lvm = k8s.core.v1.PersistentVolumeClaim(
         "home-assistant-config-lvm",
         metadata=ObjectMetaArgs(name="home-assistant-config-lvm", namespace=NAMESPACE),
@@ -423,7 +396,7 @@ def register(namespace):
                 ),
             ),
         ),
-        opts=pulumi.ResourceOptions(depends_on=[namespace, home_assistant_storage]),
+        opts=pulumi.ResourceOptions(depends_on=[namespace, home_assistant_storage_lvm]),
     )
 
     # Port 80 on the VIP keeps the browsed URL plain.
