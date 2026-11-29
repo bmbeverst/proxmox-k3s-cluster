@@ -34,20 +34,7 @@ SPOOLMAN_ALLOWED_HOST = SPOOLMAN_LB_IP
 def register(namespace):
     """Create PVC, Deployment, Service, backup CronJob."""
 
-    # SQLite on linstor-r2, survives node loss.
-    spoolman_storage = k8s.core.v1.PersistentVolumeClaim(
-        "spoolman-data",
-        metadata=ObjectMetaArgs(name="spoolman-data", namespace=NAMESPACE),
-        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="linstor-r2",
-            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
-                requests={"storage": SPOOLMAN_DATA_SIZE},
-            ),
-        ),
-        opts=pulumi.ResourceOptions(depends_on=[namespace]),
-    )
-
+    # SQLite on the LVM thin pool, survives node loss and supports snapshots/clones.
     spoolman_storage_lvm = k8s.core.v1.PersistentVolumeClaim(
         "spoolman-data-lvm",
         metadata=ObjectMetaArgs(name="spoolman-data-lvm", namespace=NAMESPACE),
@@ -149,7 +136,7 @@ def register(namespace):
                 ),
             ),
         ),
-        opts=pulumi.ResourceOptions(depends_on=[namespace, spoolman_storage]),
+        opts=pulumi.ResourceOptions(depends_on=[namespace, spoolman_storage_lvm]),
     )
 
     # LAN-only kube-vip VIP; no Tailscale ingress.
