@@ -81,6 +81,19 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
+    spoolman_storage_lvm = k8s.core.v1.PersistentVolumeClaim(
+        "spoolman-data-lvm",
+        metadata=ObjectMetaArgs(name="spoolman-data-lvm", namespace=NAMESPACE),
+        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
+            access_modes=["ReadWriteOnce"],
+            storage_class_name="linstor-r2-snap",
+            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
+                requests={"storage": SPOOLMAN_DATA_SIZE},
+            ),
+        ),
+        opts=pulumi.ResourceOptions(depends_on=[namespace]),
+    )
+
     spoolman = k8s.apps.v1.Deployment(
         "spoolman",
         metadata=ObjectMetaArgs(name="spoolman", namespace=NAMESPACE),
