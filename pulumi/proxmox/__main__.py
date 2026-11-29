@@ -17,6 +17,7 @@ class NodeConfig(TypedDict):
     cores: NotRequired[int]
     memory_mb: NotRequired[int]
     disk_gb: NotRequired[int]
+    pool_disk_gb: NotRequired[int]
     cache: NotRequired[str]
     full_clone: NotRequired[bool]
 
@@ -45,6 +46,7 @@ NODES: list[NodeConfig] = [
         "cores": 8,
         "memory_mb": 14336,
         "disk_gb": 40,
+        "pool_disk_gb": 32,
         "full_clone": True,
     },
     # a2: cache=unsafe like node4; 8192 MiB after paseo OOM.
@@ -55,6 +57,7 @@ NODES: list[NodeConfig] = [
         "node_name": "pve2",
         "memory_mb": 8192,
         "disk_gb": 40,
+        "pool_disk_gb": 32,
         "cache": "unsafe",
         "full_clone": True,
     },
@@ -70,7 +73,7 @@ DEFAULT_NODE_NAME = "pve"
 DEFAULT_DATASTORE = "data"
 DEFAULT_CORES = 2
 DEFAULT_MEMORY_MB = 6144  # 6 GiB for a server; no floating = no balloon
-DEFAULT_DISK_GB = 24
+DEFAULT_DISK_GB = 23
 # Never `unsafe`: ignores flushes; etcd writes can be lost.
 DEFAULT_DISK_CACHE = "none"
 DEFAULT_FULL_CLONE = False
@@ -105,8 +108,39 @@ for node in NODES:
     cores = node.get("cores", DEFAULT_CORES)
     memory_mb = node.get("memory_mb", DEFAULT_MEMORY_MB)
     disk_gb = node.get("disk_gb", DEFAULT_DISK_GB)
+    pool_disk_gb = node.get("pool_disk_gb")
     disk_cache = node.get("cache", DEFAULT_DISK_CACHE)
     full_clone = node.get("full_clone", DEFAULT_FULL_CLONE)
+
+    disks = [
+        {
+            "interface": "scsi0",
+            "datastore_id": datastore,
+            "iothread": True,
+            "cache": disk_cache,
+            "aio": "io_uring",
+            "backup": False,
+            "replicate": False,
+            "discard": "ignore",
+            "ssd": False,
+            "size": disk_gb,
+        },
+    ]
+    if pool_disk_gb:
+        disks.append(
+            {
+                "interface": "scsi1",
+                "datastore_id": datastore,
+                "iothread": True,
+                "cache": "none",
+                "aio": "io_uring",
+                "backup": False,
+                "replicate": False,
+                "discard": "ignore",
+                "ssd": False,
+                "size": pool_disk_gb,
+            }
+        )
 
     vm = proxmoxve.vm.VirtualMachine(
         name,
@@ -135,18 +169,7 @@ for node in NODES:
             "type": "l26",
         },
         scsi_hardware="virtio-scsi-single",
-        disks=[
-            {
-                "interface": "scsi0",
-                "datastore_id": datastore,
-                "iothread": True,
-                "cache": disk_cache,
-                "aio": "io_uring",
-                "discard": "ignore",
-                "ssd": False,
-                "size": disk_gb,
-            },
-        ],
+        disks=disks,
         # Root-only fields; template 9002 provides them (see ignore_changes).
         network_devices=[
             {
@@ -185,7 +208,6 @@ for node in NODES:
             ignore_changes=[
                 "agent",
                 "cdrom",
-                "disks",
                 "serialDevices",
                 "vga",
                 "started",
