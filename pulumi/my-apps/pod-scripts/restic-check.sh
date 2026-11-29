@@ -1,0 +1,31 @@
+#!/usr/bin/env sh
+# Monthly integrity check of every restic repo on the export.
+# --read-data actually reads every pack back, so this catches silent corruption.
+# Low CPU/IO priority: this runs for hours against the NFS export.
+set -eu
+
+REPO_ROOT=/mnt/backup
+status=0
+
+NICE=""
+command -v nice >/dev/null 2>&1 && NICE="nice -n 19"
+IONICE=""
+command -v ionice >/dev/null 2>&1 && IONICE="ionice -c 2 -n 7"
+
+for dir in "$REPO_ROOT"/*/; do
+  repo="${dir%/}"
+  # A restic repo has a `config` file at its root.
+  [ -f "$repo/config" ] || continue
+
+  echo "== $repo =="
+  # shellcheck disable=SC2086
+  if $NICE $IONICE restic -r "$repo" check --read-data; then
+    restic -r "$repo" snapshots --latest 1 | tail -3
+  else
+    echo "FAILED: $repo"
+    status=1
+  fi
+done
+
+echo "restic-check done (status=$status)"
+exit "$status"

@@ -58,11 +58,13 @@ paseo.register(paseo_namespace)
 spoolman.register(spoolman_namespace)
 homeassistant.register(home_assistant_namespace)
 
-# Daily restic snapshots; uid must be able to read each volume.
-backups.register(ghost_namespace, "ghost-content-lvm", 1000)
-backups.register(vints_namespace, "vints-data-lvm", 1001)
-backups.register(paseo_namespace, "paseo-home-lvm", 1000)
-backups.register(paseo_namespace, "paseo-workspace-lvm", 1000)
-backups.register(spoolman_namespace, "spoolman-data-lvm", 1000)
-backups.register(home_assistant_namespace, "home-assistant-config-lvm", 1000)
-backups.register(home_assistant_namespace, "mosquitto-data-lvm", 1883)
+# Daily restic snapshots, one hour apart (07:00-13:00 UTC = 03:00-09:00 ET);
+# uid must be able to read each volume.
+backups.register(vints_namespace, "vints-data-lvm", 1001, 7)
+backups.register(paseo_namespace, "paseo-home-lvm", 1000, 8)
+backups.register(paseo_namespace, "paseo-workspace-lvm", 1000, 9)
+backups.register(ghost_namespace, "ghost-content-lvm", 1000, 10)
+backups.register(home_assistant_namespace, "home-assistant-config-lvm", 1000, 11)
+backups.register(spoolman_namespace, "spoolman-data-lvm", 1000, 12)
+backups.register(home_assistant_namespace, "mosquitto-data-lvm", 1883, 13)
+backups.register_check()
