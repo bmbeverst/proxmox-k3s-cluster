@@ -14,8 +14,19 @@ command -v ionice >/dev/null 2>&1 && IONICE="ionice -c 2 -n 7"
 
 for dir in "$REPO_ROOT"/*/; do
   repo="${dir%/}"
+  # Repos are mode 0400/2700 and root is squashed, so only the owning uid can
+  # read one: report it instead of silently skipping.
+  if [ ! -r "$repo" ]; then
+    echo "ERROR: cannot read $repo"
+    status=1
+    continue
+  fi
   # A restic repo has a `config` file at its root.
-  [ -f "$repo/config" ] || continue
+  if [ ! -f "$repo/config" ]; then
+    echo "ERROR: not a restic repo: $repo"
+    status=1
+    continue
+  fi
 
   echo "== $repo =="
   # --no-lock: repos are owned by each app's mover uid, so a read-only check
