@@ -309,6 +309,19 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace, mosquitto]),
     )
 
+    mosquitto_storage_lvm = k8s.core.v1.PersistentVolumeClaim(
+        "mosquitto-data-lvm",
+        metadata=ObjectMetaArgs(name="mosquitto-data-lvm", namespace=NAMESPACE),
+        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
+            access_modes=["ReadWriteOnce"],
+            storage_class_name="linstor-r2-snap",
+            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
+                requests={"storage": MOSQUITTO_DATA_SIZE},
+            ),
+        ),
+        opts=pulumi.ResourceOptions(depends_on=[namespace]),
+    )
+
     # Onboarding writes configuration.yaml; never seed it from a ConfigMap.
     home_assistant_storage = k8s.core.v1.PersistentVolumeClaim(
         "home-assistant-config",
@@ -316,6 +329,19 @@ def register(namespace):
         spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
             access_modes=["ReadWriteOnce"],
             storage_class_name="linstor-r2",
+            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
+                requests={"storage": HOME_ASSISTANT_DATA_SIZE},
+            ),
+        ),
+        opts=pulumi.ResourceOptions(depends_on=[namespace]),
+    )
+
+    home_assistant_storage_lvm = k8s.core.v1.PersistentVolumeClaim(
+        "home-assistant-config-lvm",
+        metadata=ObjectMetaArgs(name="home-assistant-config-lvm", namespace=NAMESPACE),
+        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
+            access_modes=["ReadWriteOnce"],
+            storage_class_name="linstor-r2-snap",
             resources=k8s.core.v1.VolumeResourceRequirementsArgs(
                 requests={"storage": HOME_ASSISTANT_DATA_SIZE},
             ),
