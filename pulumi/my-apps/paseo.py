@@ -197,6 +197,32 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
+    paseo_home_lvm = k8s.core.v1.PersistentVolumeClaim(
+        "paseo-home-lvm",
+        metadata=ObjectMetaArgs(name="paseo-home-lvm", namespace=NAMESPACE),
+        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
+            access_modes=["ReadWriteOnce"],
+            storage_class_name="linstor-r2-snap",
+            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
+                requests={"storage": "5Gi"},
+            ),
+        ),
+        opts=pulumi.ResourceOptions(depends_on=[namespace]),
+    )
+
+    paseo_workspace_lvm = k8s.core.v1.PersistentVolumeClaim(
+        "paseo-workspace-lvm",
+        metadata=ObjectMetaArgs(name="paseo-workspace-lvm", namespace=NAMESPACE),
+        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
+            access_modes=["ReadWriteOnce"],
+            storage_class_name="linstor-r2-snap",
+            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
+                requests={"storage": "10Gi"},
+            ),
+        ),
+        opts=pulumi.ResourceOptions(depends_on=[namespace]),
+    )
+
     paseo_sa = k8s.core.v1.ServiceAccount(
         "paseo",
         metadata=ObjectMetaArgs(name="paseo", namespace=NAMESPACE),
