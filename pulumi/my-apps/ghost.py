@@ -128,7 +128,7 @@ def register(namespace):
                         k8s.core.v1.VolumeArgs(
                             name="ghost-content",
                             persistent_volume_claim=k8s.core.v1.PersistentVolumeClaimVolumeSourceArgs(
-                                claim_name="ghost-content",
+                                claim_name="ghost-content-lvm",
                             ),
                         ),
                     ],
