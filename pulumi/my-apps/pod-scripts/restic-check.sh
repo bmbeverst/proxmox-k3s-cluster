@@ -6,6 +6,13 @@ set -eu
 
 REPO_ROOT=/mnt/backup
 : "${REPO_OWNER_UID:?REPO_OWNER_UID must be set}"
+# The password comes from a mounted Secret, never an env var.
+RESTIC_PASSWORD_FILE=/secrets/RESTIC_PASSWORD
+export RESTIC_PASSWORD_FILE
+[ -r "$RESTIC_PASSWORD_FILE" ] || {
+  echo "ERROR: cannot read $RESTIC_PASSWORD_FILE"
+  exit 1
+}
 status=0
 
 NICE=""

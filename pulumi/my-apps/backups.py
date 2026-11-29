@@ -145,6 +145,13 @@ def register_check():
                                     name="tmp",
                                     empty_dir=k8s.core.v1.EmptyDirVolumeSourceArgs(),
                                 ),
+                                k8s.core.v1.VolumeArgs(
+                                    name="restic-password",
+                                    secret=k8s.core.v1.SecretVolumeSourceArgs(
+                                        secret_name="restic-check",
+                                        default_mode=0o444,
+                                    ),
+                                ),
                             ],
                         ),
                     ),
@@ -165,11 +172,6 @@ def _check_container(uid):
             {"name": "XDG_CACHE_HOME", "value": "/tmp/cache"},
             {"name": "REPO_OWNER_UID", "value": str(uid)},
         ],
-        env_from=[
-            k8s.core.v1.EnvFromSourceArgs(
-                secret_ref=k8s.core.v1.SecretEnvSourceArgs(name="restic-check")
-            )
-        ],
         resources=k8s.core.v1.ResourceRequirementsArgs(
             requests={"cpu": "250m", "memory": "128Mi"},
             limits={"memory": "1Gi"},
@@ -184,5 +186,8 @@ def _check_container(uid):
             k8s.core.v1.VolumeMountArgs(name="backup", mount_path="/mnt/backup"),
             k8s.core.v1.VolumeMountArgs(name="scripts", mount_path="/scripts"),
             k8s.core.v1.VolumeMountArgs(name="tmp", mount_path="/tmp"),
+            k8s.core.v1.VolumeMountArgs(
+                name="restic-password", mount_path="/secrets", read_only=True
+            ),
         ],
     )
