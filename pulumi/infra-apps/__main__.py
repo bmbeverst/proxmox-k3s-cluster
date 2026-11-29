@@ -457,7 +457,7 @@ CONTROL_PLANE_TOLERATIONS = [
 ]
 
 
-# Backing store: file-thin pool on the root disk.
+# Backing store: LVM thin pool on each worker's dedicated disk (scsi1).
 piraeus = k8s.helm.v3.Release(
     "linstor-cluster",
     k8s.helm.v3.ReleaseArgs(
@@ -604,12 +604,6 @@ piraeus = k8s.helm.v3.Release(
                     },
                     "storagePools": [
                         {
-                            "name": "file-thin",
-                            "fileThinPool": {
-                                "directory": "/var/lib/linstor-pools/file-thin",
-                            },
-                        },
-                        {
                             "name": "lvmthin",
                             "source": {
                                 "hostDevices": [
@@ -622,19 +616,6 @@ piraeus = k8s.helm.v3.Release(
                 },
             ],
             "storageClasses": [
-                {
-                    # local-path stays default SC; linstor is opt-in per PVC.
-                    "name": "linstor-r2",
-                    "reclaimPolicy": "Retain",
-                    "allowVolumeExpansion": True,
-                    "volumeBindingMode": "WaitForFirstConsumer",
-                    "provisioner": "linstor.csi.linbit.com",
-                    "parameters": {
-                        "linstor.csi.linbit.com/autoPlace": "2",
-                        "linstor.csi.linbit.com/storagePool": "file-thin",
-                        "linstor.csi.linbit.com/allowRemoteVolumeAccess": "true",
-                    },
-                },
                 {
                     "name": "linstor-r2-snap",
                     "reclaimPolicy": "Retain",
