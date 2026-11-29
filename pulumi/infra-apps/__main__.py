@@ -1087,7 +1087,7 @@ vmsingle = k8s.helm.v3.Release(
                 },
                 "persistentVolume": {
                     "size": "8Gi",
-                    "storageClassName": "linstor-r2",
+                    "storageClassName": "linstor-r2-snap",
                 },
                 "resources": {
                     "requests": {"cpu": "100m", "memory": "768Mi"},
