@@ -438,13 +438,13 @@ def register(namespace):
                         k8s.core.v1.VolumeArgs(
                             name="paseo-home",
                             persistent_volume_claim=k8s.core.v1.PersistentVolumeClaimVolumeSourceArgs(
-                                claim_name="paseo-home"
+                                claim_name="paseo-home-lvm"
                             ),
                         ),
                         k8s.core.v1.VolumeArgs(
                             name="paseo-workspace",
                             persistent_volume_claim=k8s.core.v1.PersistentVolumeClaimVolumeSourceArgs(
-                                claim_name="paseo-workspace"
+                                claim_name="paseo-workspace-lvm"
                             ),
                         ),
                         # 0444: projected Secret.
