@@ -27,6 +27,8 @@ with open(
 BACKUP_NAMESPACE = "volsync-system"
 NFS_SERVER = "10.10.1.101"
 NFS_PATH = "/pvebackup/volsync"
+# The export dir is 2775 root:1001, so movers need gid 1001 to create a repo.
+EXPORT_GID = 1001
 
 
 def register(namespace, pvc, run_as_user, hour):
@@ -71,8 +73,8 @@ def register(namespace, pvc, run_as_user, hour):
                 },
                 "moverSecurityContext": {
                     "runAsUser": run_as_user,
-                    "runAsGroup": run_as_user,
-                    "fsGroup": run_as_user,
+                    "runAsGroup": EXPORT_GID,
+                    "fsGroup": EXPORT_GID,
                 },
             },
         },
@@ -80,8 +82,13 @@ def register(namespace, pvc, run_as_user, hour):
     )
 
 
+# Repos are mode 0400/2700 and the export squashes root, so a job can only read
+# repos owned by its own uid: one job per uid, staggered.
+CHECK_UIDS = ((1000, "0 4 1 * *"), (1001, "15 4 1 * *"), (1883, "30 4 1 * *"))
+
+
 def register_check():
-    """Monthly `restic check --read-data` over every repo on the export."""
+    """Monthly `restic check --read-data` over every repo, one job per owning uid."""
     script = k8s.core.v1.ConfigMap(
         "restic-check-script",
         metadata=ObjectMetaArgs(name="restic-check-script", namespace=BACKUP_NAMESPACE),
@@ -94,11 +101,15 @@ def register_check():
         string_data={"RESTIC_PASSWORD": _RESTIC_PASSWORD},
     )
 
+    return [_check_job(uid, schedule, script, secret) for uid, schedule in CHECK_UIDS]
+
+
+def _check_job(uid, schedule, script, secret):
     return k8s_batch.v1.CronJob(
-        "restic-check",
-        metadata=ObjectMetaArgs(name="restic-check", namespace=BACKUP_NAMESPACE),
+        f"restic-check-{uid}",
+        metadata=ObjectMetaArgs(name=f"restic-check-{uid}", namespace=BACKUP_NAMESPACE),
         spec=k8s_batch.v1.CronJobSpecArgs(
-            schedule="0 4 1 * *",
+            schedule=schedule,
             concurrency_policy="Forbid",
             job_template=k8s_batch.v1.JobTemplateSpecArgs(
                 spec=k8s_batch.v1.JobSpecArgs(
@@ -110,8 +121,8 @@ def register_check():
                         spec=k8s.core.v1.PodSpecArgs(
                             restart_policy="Never",
                             security_context=k8s.core.v1.PodSecurityContextArgs(
-                                run_as_user=1000,
-                                run_as_group=1000,
+                                run_as_user=uid,
+                                run_as_group=uid,
                             ),
                             containers=[
                                 k8s.core.v1.ContainerArgs(
@@ -123,6 +134,10 @@ def register_check():
                                         {
                                             "name": "XDG_CACHE_HOME",
                                             "value": "/tmp/cache",
+                                        },
+                                        {
+                                            "name": "REPO_OWNER_UID",
+                                            "value": str(uid),
                                         },
                                     ],
                                     env_from=[

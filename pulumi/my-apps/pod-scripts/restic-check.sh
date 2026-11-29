@@ -5,6 +5,7 @@
 set -eu
 
 REPO_ROOT=/mnt/backup
+: "${REPO_OWNER_UID:?REPO_OWNER_UID must be set}"
 status=0
 
 NICE=""
@@ -14,6 +15,10 @@ command -v ionice >/dev/null 2>&1 && IONICE="ionice -c 2 -n 7"
 
 for dir in "$REPO_ROOT"/*/; do
   repo="${dir%/}"
+  owner=$(stat -c %u "$repo")
+  if [ "$owner" != "$REPO_OWNER_UID" ]; then
+    continue
+  fi
   # Repos are mode 0400/2700 and root is squashed, so only the owning uid can
   # read one: report it instead of silently skipping.
   if [ ! -r "$repo" ]; then
