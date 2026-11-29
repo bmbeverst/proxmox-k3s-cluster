@@ -208,6 +208,8 @@ for node in NODES:
             ignore_changes=[
                 "agent",
                 "cdrom",
+                "disks[0].speed",
+                "disks[1].speed",
                 "serialDevices",
                 "vga",
                 "started",
