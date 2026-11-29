@@ -19,7 +19,6 @@ include:
   - template: Security/Container-Scanning.gitlab-ci.yml
   # One file per image: editing one does not trigger the others' builds.
   - local: .gitlab/ci/vints-server.yml
-  - local: .gitlab/ci/vints-backup.yml
   - local: .gitlab/ci/paseo.yml
   - local: .gitlab/ci/spoolman.yml
 
