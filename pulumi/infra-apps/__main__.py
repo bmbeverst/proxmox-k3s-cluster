@@ -647,6 +647,18 @@ piraeus = k8s.helm.v3.Release(
                         "linstor.csi.linbit.com/allowRemoteVolumeAccess": "true",
                     },
                 },
+                {
+                    "name": "linstor-r2-scratch",
+                    "reclaimPolicy": "Delete",
+                    "allowVolumeExpansion": True,
+                    "volumeBindingMode": "WaitForFirstConsumer",
+                    "provisioner": "linstor.csi.linbit.com",
+                    "parameters": {
+                        "linstor.csi.linbit.com/autoPlace": "2",
+                        "linstor.csi.linbit.com/storagePool": "lvmthin",
+                        "linstor.csi.linbit.com/allowRemoteVolumeAccess": "true",
+                    },
+                },
             ],
         },
         timeout=600,
