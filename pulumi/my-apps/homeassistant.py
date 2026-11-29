@@ -223,7 +223,7 @@ def register(namespace):
                         k8s.core.v1.VolumeArgs(
                             name="mosquitto-data",
                             persistent_volume_claim=k8s.core.v1.PersistentVolumeClaimVolumeSourceArgs(
-                                claim_name="mosquitto-data"
+                                claim_name="mosquitto-data-lvm"
                             ),
                         ),
                         k8s.core.v1.VolumeArgs(
@@ -416,7 +416,7 @@ def register(namespace):
                         k8s.core.v1.VolumeArgs(
                             name="home-assistant-config",
                             persistent_volume_claim=k8s.core.v1.PersistentVolumeClaimVolumeSourceArgs(
-                                claim_name="home-assistant-config"
+                                claim_name="home-assistant-config-lvm"
                             ),
                         ),
                     ],
