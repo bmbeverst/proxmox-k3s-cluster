@@ -72,7 +72,8 @@ def register(namespace, pvc, run_as_user, hour):
                 },
                 "moverSecurityContext": {
                     "runAsUser": run_as_user,
-                    "runAsGroup": 1001,
+                    "runAsGroup": run_as_user,
+                    "fsGroup": run_as_user,
                 },
             },
         },
@@ -111,7 +112,7 @@ def register_check():
                             restart_policy="Never",
                             security_context=k8s.core.v1.PodSecurityContextArgs(
                                 run_as_user=1000,
-                                run_as_group=1001,
+                                run_as_group=1000,
                             ),
                             containers=[
                                 k8s.core.v1.ContainerArgs(

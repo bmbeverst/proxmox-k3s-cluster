@@ -18,9 +18,11 @@ for dir in "$REPO_ROOT"/*/; do
   [ -f "$repo/config" ] || continue
 
   echo "== $repo =="
+  # --no-lock: repos are owned by each app's mover uid, so a read-only check
+  # must not try to write a lock file.
   # shellcheck disable=SC2086
-  if $NICE $IONICE restic -r "$repo" check --read-data; then
-    restic -r "$repo" snapshots --latest 1 | tail -3
+  if $NICE $IONICE restic -r "$repo" check --read-data --no-lock; then
+    restic -r "$repo" snapshots --latest 1 --no-lock | tail -3
   else
     echo "FAILED: $repo"
     status=1
