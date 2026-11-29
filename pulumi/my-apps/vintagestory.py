@@ -124,6 +124,19 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
+    vints_data_lvm = k8s.core.v1.PersistentVolumeClaim(
+        "vints-data-lvm",
+        metadata=ObjectMetaArgs(name="vints-data-lvm", namespace=NAMESPACE),
+        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
+            access_modes=["ReadWriteOnce"],
+            storage_class_name="linstor-r2-snap",
+            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
+                requests={"storage": "16Gi"},
+            ),
+        ),
+        opts=pulumi.ResourceOptions(depends_on=[namespace]),
+    )
+
     # World data on linstor-r2.
     vints_data = k8s.core.v1.PersistentVolumeClaim(
         "vints-data",

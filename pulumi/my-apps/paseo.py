@@ -170,33 +170,6 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
-    # linstor-r2, survives node loss.
-    paseo_home = k8s.core.v1.PersistentVolumeClaim(
-        "paseo-home",
-        metadata=ObjectMetaArgs(name="paseo-home", namespace=NAMESPACE),
-        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="linstor-r2",
-            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
-                requests={"storage": "5Gi"},
-            ),
-        ),
-        opts=pulumi.ResourceOptions(depends_on=[namespace]),
-    )
-
-    paseo_workspace = k8s.core.v1.PersistentVolumeClaim(
-        "paseo-workspace",
-        metadata=ObjectMetaArgs(name="paseo-workspace", namespace=NAMESPACE),
-        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="linstor-r2",
-            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
-                requests={"storage": "10Gi"},
-            ),
-        ),
-        opts=pulumi.ResourceOptions(depends_on=[namespace]),
-    )
-
     paseo_home_lvm = k8s.core.v1.PersistentVolumeClaim(
         "paseo-home-lvm",
         metadata=ObjectMetaArgs(name="paseo-home-lvm", namespace=NAMESPACE),
@@ -487,8 +460,6 @@ def register(namespace):
                 paseo_regcred,
                 paseo_secrets,
                 paseo_cline_secret,
-                paseo_home,
-                paseo_workspace,
                 paseo_sa,
             ],
             ignore_changes=[
