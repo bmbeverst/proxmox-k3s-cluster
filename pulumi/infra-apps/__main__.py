@@ -609,6 +609,15 @@ piraeus = k8s.helm.v3.Release(
                                 "directory": "/var/lib/linstor-pools/file-thin",
                             },
                         },
+                        {
+                            "name": "lvmthin",
+                            "source": {
+                                "hostDevices": [
+                                    "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1",
+                                ]
+                            },
+                            "lvmThinPool": {},
+                        },
                     ],
                 },
             ],
@@ -623,6 +632,18 @@ piraeus = k8s.helm.v3.Release(
                     "parameters": {
                         "linstor.csi.linbit.com/autoPlace": "2",
                         "linstor.csi.linbit.com/storagePool": "file-thin",
+                        "linstor.csi.linbit.com/allowRemoteVolumeAccess": "true",
+                    },
+                },
+                {
+                    "name": "linstor-r2-snap",
+                    "reclaimPolicy": "Retain",
+                    "allowVolumeExpansion": True,
+                    "volumeBindingMode": "WaitForFirstConsumer",
+                    "provisioner": "linstor.csi.linbit.com",
+                    "parameters": {
+                        "linstor.csi.linbit.com/autoPlace": "2",
+                        "linstor.csi.linbit.com/storagePool": "lvmthin",
                         "linstor.csi.linbit.com/allowRemoteVolumeAccess": "true",
                     },
                 },
