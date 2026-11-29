@@ -3,7 +3,6 @@
 - CI-built image (`.NET 10` + pinned game).
 - Init syncs mods from CI bundle each start.
 - World/config on linstor-r2 PVC.
-- Nightly CronJob backup to NFS.
 """
 
 import base64
@@ -12,8 +11,6 @@ import os
 
 import pulumi
 import pulumi_kubernetes as k8s
-import pulumi_kubernetes.batch as k8s_batch  # for the backup CronJob
-import pulumi_kubernetes.rbac as k8s_rbac  # for the backup CronJob's RBAC
 import yaml
 from pulumi_kubernetes.meta.v1 import ObjectMetaArgs
 
@@ -27,9 +24,6 @@ VINTS_REGISTRY = "registry.gitlab.com"
 VINTS_REGISTRY_IMAGE_ROOT = f"{VINTS_REGISTRY}/proxmox-k3s/proxmox-k3s-cluster"
 VINTS_IMAGE = (
     f"{VINTS_REGISTRY_IMAGE_ROOT}/vints-server:{_versions['vints_server_image_tag']}"
-)
-VINTS_BACKUP_IMAGE = (
-    f"{VINTS_REGISTRY_IMAGE_ROOT}/vints-backup:{_versions['vints_backup_image_tag']}"
 )
 # CI-baked mod depot.
 VINTS_MODS_IMAGE = f"{VINTS_REGISTRY_IMAGE_ROOT}/vints-mods:latest"
@@ -61,8 +55,6 @@ VINTS_PORT = 42420
 VINTS_LB_IP = "10.10.1.91"  # kube-vip LoadBalancer VIP (static)
 # FIFO for server console stdin.
 VINTS_CONSOLE_FIFO = "/tmp/vints-console.fifo"
-VINTS_NFS_SERVER = "10.10.1.101"  # host serving the backup export
-VINTS_NFS_PATH = "/pvebackup/vints"  # subdir of the export; 1001:1001, mode 2775
 
 # Mod pins live in git.
 with open(
@@ -83,29 +75,8 @@ def _vints_env():
     ]
 
 
-def _vints_backup_placement():
-    """Run the backup on the node that already has vints-data attached.
-
-    The PVC is ReadWriteOnce, so a second pod on another node cannot attach it.
-    """
-    return k8s.core.v1.AffinityArgs(
-        pod_affinity=k8s.core.v1.PodAffinityArgs(
-            required_during_scheduling_ignored_during_execution=[
-                k8s.core.v1.PodAffinityTermArgs(
-                    topology_key="kubernetes.io/hostname",
-                    label_selector=k8s.meta.v1.LabelSelectorArgs(
-                        match_labels={"app": "vints"},
-                    ),
-                ),
-            ],
-        ),
-    )
-
-
 def register(namespace):
-    """Create the Vintage Story Secret/ConfigMap/PVC, its Deployment + Service,
-    and the backup CronJob
-    """
+    """Create the Vintage Story Secret/ConfigMap/PVC, its Deployment + Service."""
     vints_regcred = k8s.core.v1.Secret(
         "vints-regcred",
         metadata=ObjectMetaArgs(name="vints-regcred", namespace=NAMESPACE),
@@ -312,7 +283,7 @@ def register(namespace):
                         k8s.core.v1.VolumeArgs(
                             name="vints-data",
                             persistent_volume_claim=k8s.core.v1.PersistentVolumeClaimVolumeSourceArgs(
-                                claim_name="vints-data"
+                                claim_name="vints-data-lvm"
                             ),
                         ),
                         k8s.core.v1.VolumeArgs(
@@ -374,137 +345,4 @@ def register(namespace):
             ],
         ),
         opts=pulumi.ResourceOptions(depends_on=[namespace, vints]),
-    )
-
-    # Backup may scale the Deployment.
-    vints_backup_sa = k8s.core.v1.ServiceAccount(
-        "vints-backup",
-        metadata=ObjectMetaArgs(name="vints-backup", namespace=NAMESPACE),
-        opts=pulumi.ResourceOptions(depends_on=[namespace]),
-    )
-
-    vints_backup_role = k8s_rbac.v1.Role(
-        "vints-backup",
-        metadata=ObjectMetaArgs(name="vints-backup", namespace=NAMESPACE),
-        rules=[
-            k8s_rbac.v1.PolicyRuleArgs(
-                api_groups=["apps"],
-                resources=["deployments", "deployments/scale"],
-                verbs=["get", "patch", "update"],
-            ),
-            k8s_rbac.v1.PolicyRuleArgs(
-                api_groups=[""],
-                resources=["pods"],
-                verbs=["get", "list", "watch"],
-            ),
-        ],
-        opts=pulumi.ResourceOptions(depends_on=[namespace]),
-    )
-
-    vints_backup_binding = k8s_rbac.v1.RoleBinding(
-        "vints-backup",
-        metadata=ObjectMetaArgs(name="vints-backup", namespace=NAMESPACE),
-        role_ref=k8s_rbac.v1.RoleRefArgs(
-            api_group="rbac.authorization.k8s.io", kind="Role", name="vints-backup"
-        ),
-        subjects=[
-            k8s_rbac.v1.SubjectArgs(
-                kind="ServiceAccount", name="vints-backup", namespace=NAMESPACE
-            ),
-        ],
-        opts=pulumi.ResourceOptions(depends_on=[vints_backup_sa, vints_backup_role]),
-    )
-
-    # Nightly backup to NFS.
-    vints_backup = k8s.batch.v1.CronJob(
-        "vints-backup",
-        metadata=ObjectMetaArgs(name="vints-backup", namespace=NAMESPACE),
-        spec=k8s.batch.v1.CronJobSpecArgs(
-            schedule="0 0 * * *",
-            time_zone="America/New_York",
-            concurrency_policy="Forbid",
-            job_template=k8s.batch.v1.JobTemplateSpecArgs(
-                spec=k8s.batch.v1.JobSpecArgs(
-                    # One attempt: a retry would stop the server again.
-                    backoff_limit=0,
-                    active_deadline_seconds=3600,
-                    # The finished Job deletes itself a day later.
-                    ttl_seconds_after_finished=86400,
-                    template=k8s.core.v1.PodTemplateSpecArgs(
-                        metadata=ObjectMetaArgs(labels={"app": "vints-backup"}),
-                        spec=k8s.core.v1.PodSpecArgs(
-                            restart_policy="Never",
-                            service_account_name="vints-backup",
-                            affinity=_vints_backup_placement(),
-                            security_context=k8s.core.v1.PodSecurityContextArgs(
-                                fs_group=1001, run_as_user=1001
-                            ),
-                            image_pull_secrets=[
-                                k8s.core.v1.LocalObjectReferenceArgs(
-                                    name="vints-regcred"
-                                ),
-                            ],
-                            containers=[
-                                k8s.core.v1.ContainerArgs(
-                                    name="vints-backup",
-                                    image=VINTS_BACKUP_IMAGE,
-                                    image_pull_policy="Always",
-                                    env=[
-                                        {"name": "DATA_PATH", "value": "/data"},
-                                        {"name": "BACKUP_DEST", "value": "/backups"},
-                                        {"name": "NAMESPACE", "value": NAMESPACE},
-                                        {"name": "DEPLOYMENT", "value": "vints"},
-                                        # Writable HOME for kubectl.
-                                        {"name": "HOME", "value": "/tmp"},
-                                    ],
-                                    resources=k8s.core.v1.ResourceRequirementsArgs(
-                                        requests={"cpu": "200m", "memory": "128Mi"},
-                                        limits={"cpu": "1000m", "memory": "512Mi"},
-                                    ),
-                                    security_context=k8s.core.v1.SecurityContextArgs(
-                                        run_as_non_root=True,
-                                        allow_privilege_escalation=False,
-                                        read_only_root_filesystem=True,
-                                        capabilities=k8s.core.v1.CapabilitiesArgs(
-                                            drop=["ALL"]
-                                        ),
-                                    ),
-                                    volume_mounts=[
-                                        k8s.core.v1.VolumeMountArgs(
-                                            name="vints-data", mount_path="/data"
-                                        ),
-                                        k8s.core.v1.VolumeMountArgs(
-                                            name="vints-nfs", mount_path="/backups"
-                                        ),
-                                        k8s.core.v1.VolumeMountArgs(
-                                            name="tmp", mount_path="/tmp"
-                                        ),
-                                    ],
-                                ),
-                            ],
-                            volumes=[
-                                k8s.core.v1.VolumeArgs(
-                                    name="vints-data",
-                                    persistent_volume_claim=k8s.core.v1.PersistentVolumeClaimVolumeSourceArgs(
-                                        claim_name="vints-data"
-                                    ),
-                                ),
-                                # Direct NFS mount, uid 1001.
-                                k8s.core.v1.VolumeArgs(
-                                    name="vints-nfs",
-                                    nfs=k8s.core.v1.NFSVolumeSourceArgs(
-                                        server=VINTS_NFS_SERVER, path=VINTS_NFS_PATH
-                                    ),
-                                ),
-                                k8s.core.v1.VolumeArgs(
-                                    name="tmp",
-                                    empty_dir=k8s.core.v1.EmptyDirVolumeSourceArgs(),
-                                ),
-                            ],
-                        ),
-                    ),
-                ),
-            ),
-        ),
-        opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
