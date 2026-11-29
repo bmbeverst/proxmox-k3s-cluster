@@ -51,6 +51,8 @@ home_assistant_namespace = k8s.core.v1.Namespace(
     "home-assistant",
     metadata=ObjectMetaArgs(name=homeassistant.NAMESPACE),
 )
+# Owned by infra-apps (VictoriaMetrics chart), so reference it instead of creating it.
+monitoring_namespace = k8s.core.v1.Namespace.get("monitoring", "monitoring")
 
 ghost.register(ghost_namespace)
 vintagestory.register(vints_namespace)
@@ -58,7 +60,7 @@ paseo.register(paseo_namespace)
 spoolman.register(spoolman_namespace)
 homeassistant.register(home_assistant_namespace)
 
-# Daily restic snapshots, one hour apart (07:00-13:00 UTC = 03:00-09:00 ET);
+# Daily restic snapshots, one hour apart (07:00-14:00 UTC = 03:00-10:00 ET);
 # uid must be able to read each volume.
 backups.register(vints_namespace, "vints-data-lvm", 1001, 7)
 backups.register(paseo_namespace, "paseo-home-lvm", 1000, 8)
@@ -67,4 +69,11 @@ backups.register(ghost_namespace, "ghost-content-lvm", 1000, 10)
 backups.register(home_assistant_namespace, "home-assistant-config-lvm", 1000, 11)
 backups.register(spoolman_namespace, "spoolman-data-lvm", 1000, 12)
 backups.register(home_assistant_namespace, "mosquitto-data-lvm", 1883, 13)
+# Chart-generated PVC name; the StatefulSet has one replica, so the suffix is stable.
+backups.register(
+    monitoring_namespace,
+    "server-volume-vmsingle-1247bb1b-victoria-metrics-single-server-0",
+    1000,
+    14,
+)
 backups.register_check()
