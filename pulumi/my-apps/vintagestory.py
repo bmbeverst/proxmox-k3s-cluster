@@ -108,20 +108,6 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
-    # World data on linstor-r2.
-    vints_data = k8s.core.v1.PersistentVolumeClaim(
-        "vints-data",
-        metadata=ObjectMetaArgs(name="vints-data", namespace=NAMESPACE),
-        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="linstor-r2",
-            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
-                requests={"storage": "16Gi"},
-            ),
-        ),
-        opts=pulumi.ResourceOptions(depends_on=[namespace]),
-    )
-
     # Init syncs mods; main runs server.
     vints = k8s.apps.v1.Deployment(
         "vints",
@@ -313,7 +299,7 @@ def register(namespace):
             ),
         ),
         opts=pulumi.ResourceOptions(
-            depends_on=[namespace, vints_regcred, vints_data, vints_config],
+            depends_on=[namespace, vints_regcred, vints_data_lvm, vints_config],
             ignore_changes=[
                 'spec.template.metadata.annotations["reloader.stakater.com/last-reloaded-from"]',
             ],
