@@ -57,7 +57,6 @@ def register(namespace, pvc, run_as_user, hour):
                 "cacheCapacity": "1Gi",
                 "retain": {"daily": 7, "weekly": 4, "monthly": 3},
                 "pruneIntervalDays": 7,
-                "exclude": {"caches": True},
                 "moverVolumes": [
                     {
                         "mountPath": "backup",
