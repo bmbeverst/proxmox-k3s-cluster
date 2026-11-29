@@ -23,6 +23,7 @@ runs this stack only once the infra stacks have succeeded.
 import pulumi_kubernetes as k8s
 from pulumi_kubernetes.meta.v1 import ObjectMetaArgs
 
+import backups
 import ghost
 import homeassistant
 import paseo
@@ -56,3 +57,12 @@ vintagestory.register(vints_namespace)
 paseo.register(paseo_namespace)
 spoolman.register(spoolman_namespace)
 homeassistant.register(home_assistant_namespace)
+
+# Daily restic snapshots; uid must be able to read each volume.
+backups.register(ghost_namespace, "ghost-content-lvm", 1000)
+backups.register(vints_namespace, "vints-data-lvm", 1001)
+backups.register(paseo_namespace, "paseo-home-lvm", 1000)
+backups.register(paseo_namespace, "paseo-workspace-lvm", 1000)
+backups.register(spoolman_namespace, "spoolman-data-lvm", 1000)
+backups.register(home_assistant_namespace, "home-assistant-config-lvm", 1000)
+backups.register(home_assistant_namespace, "mosquitto-data-lvm", 1883)
