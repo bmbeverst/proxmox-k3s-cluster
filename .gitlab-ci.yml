@@ -20,7 +20,6 @@ include:
   # One file per image: editing one does not trigger the others' builds.
   - local: .gitlab/ci/vints-server.yml
   - local: .gitlab/ci/paseo.yml
-  - local: .gitlab/ci/spoolman.yml
 
 # Enable once per clone: make hooks (see README)
 

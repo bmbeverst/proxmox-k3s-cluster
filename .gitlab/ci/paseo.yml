@@ -12,6 +12,14 @@ build:paseo:
       printf '%s' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
         || { echo "FATAL: paseo_image_tag in pulumi/versions.yaml is not X.Y.Z"; exit 1; }
       echo "Building $REPO:$TAG"
+      # vfs copies the whole tree per layer: one build needs ~25 GB of headroom.
+      df -h /var/lib/containers/storage || true
+      free_gb=$(df --output=avail -BG /var/lib/containers/storage 2> /dev/null | tail -1 | tr -dc '0-9' || true)
+      if [ "${free_gb:-0}" -lt 25 ]; then
+        buildah rm --all || true
+        buildah rmi --all || true
+        buildah prune -a -f || true
+      fi
       # Registry-backed build cache: reuse unchanged layers between runs.
       buildah login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
       # --layers dedupes; --format docker keeps HEALTHCHECK
