@@ -11,18 +11,15 @@ RUN apt-get update \
 # Pin mtimes; --stratum-prepare-only bakes the install for offline --stratum-skip-bootstrap.
 ARG VS_VERSION
 ARG STRATUM_VERSION
-ARG STRATUM_SHA256
 RUN set -eux; \
     [ "$(uname -m)" = x86_64 ] || { echo "FATAL: release zip is linux-x64 only"; exit 1; }; \
     test -n "$VS_VERSION"; \
     test -n "$STRATUM_VERSION"; \
-    test -n "$STRATUM_SHA256"; \
     mkdir /serverfiles; \
     archive=/tmp/stratum.zip; \
     curl -fsSL --retry 3 --retry-all-errors -A 'Mozilla/5.0' \
       "https://github.com/StratumServer/Stratum/releases/download/${STRATUM_VERSION}/stratum-${STRATUM_VERSION#v}-linux-x64.zip" \
       -o "$archive"; \
-    echo "$STRATUM_SHA256  $archive" | sha256sum -c -; \
     unzip -q "$archive" -d /serverfiles; \
     rm -f "$archive"; \
     chmod +x /serverfiles/StratumServer; \

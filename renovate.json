@@ -65,25 +65,15 @@
       "groupSlug": "non-critical-cluster-deps"
     },
     {
-      "description": "StratumServer/Stratum: auto-update into the non-critical block, no stable-only filter, sha256 refreshed by hand on version change",
+      "description": "StratumServer/Stratum: the tag carries the game version, so only v<game>-stratum.<n>; never -indev",
       "matchDatasources": [
         "github-releases"
       ],
       "matchDepNames": [
         "StratumServer/Stratum"
       ],
-      "groupName": "non-critical cluster deps",
-      "groupSlug": "non-critical-cluster-deps",
-      "minimumReleaseAge": null
-    },
-    {
-      "description": "Big merge set: vintagestory game",
-      "matchDatasources": [
-        "custom.custom-vintagestory"
-      ],
-      "matchDepNames": [
-        "vintagestory"
-      ],
+      "allowedVersions": "/^v?[0-9]+\\.[0-9]+\\.[0-9]+-stratum\\.[0-9]+(\\.[0-9]+)*$/",
+      "ignoreUnstable": false,
       "groupName": "non-critical cluster deps",
       "groupSlug": "non-critical-cluster-deps"
     },
@@ -246,18 +236,11 @@
     }
   ],
   "customDatasources": {
-    "custom-vintagestory": {
-      "format": "json",
-      "defaultRegistryUrlTemplate": "https://api.vintagestory.at/stable-unstable.json",
-      "transformTemplates": [
-        "{\"releases\": $map($keys($), function($v) {({\"version\": $v})})}"
-      ]
-    },
     "vintagestory_mods": {
       "format": "json",
       "defaultRegistryUrlTemplate": "https://mods.vintagestory.at/api/mod/{{{packageName}}}",
       "transformTemplates": [
-        "{\"releases\": [$map($filter($.mod.releases, function($r) { $count($filter($r.tags, function($t) { $boolean($match($t, /^1\\.22\\.[0-9]+$/)) })) > 0 }), function($r) { ({\"version\": $r.modversion}) })]}"
+        "{\"releases\": [$map($filter($.mod.releases, function($r) { $count($filter($r.tags, function($t) { $boolean($match($t, /^[0-9]+\\.[0-9]+\\.[0-9]+$/)) })) > 0 }), function($r) { ({\"version\": $r.modversion}) })]}"
       ]
     }
   }

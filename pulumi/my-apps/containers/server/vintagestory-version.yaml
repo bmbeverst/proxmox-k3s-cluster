@@ -1,8 +1,3 @@
-# Game + Stratum versions baked into the vints-server image.
-# renovate: datasource=custom.custom-vintagestory depName=vintagestory
-vintagestory_version: 1.22.7
-
-# Renovate bumps tag-only; refresh stratum_sha256 by hand.
+# Stratum pin; its tag carries the game version (v1.22.7-stratum.3 -> 1.22.7).
 # renovate: datasource=github-releases depName=StratumServer/Stratum
 stratum_version: v1.22.7-stratum.2
-stratum_sha256: 15de27a4600ae919d446bb04d56700cce687724b6dd9307dcea02d83b4f18a96

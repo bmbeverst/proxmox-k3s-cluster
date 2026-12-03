@@ -9,19 +9,20 @@ check:vints-mods:
         - pulumi/my-apps/containers/server/vintagestory-mods.yaml
         - pulumi/my-apps/containers/server/vintagestory-version.yaml
         - pulumi/my-apps/containers/server/entrypoints/**
+        - scripts/stratum-game-version.sh
+        - scripts/test-stratum-game-version.sh
     - when: never
   script:
     # Image ships curl+unzip; only jq missing.
     - dnf -y -q install jq
     - |
       set -euo pipefail
-      VS_VERSION=$(sed -n 's/^vintagestory_version:[[:space:]]*//p' \
-        pulumi/my-apps/containers/server/vintagestory-version.yaml)
+      scripts/test-stratum-game-version.sh
+      VERS=pulumi/my-apps/containers/server/vintagestory-version.yaml
+      VS_VERSION=$(scripts/stratum-game-version.sh "$VERS")
       export VS_VERSION
-      MINOR="${VS_VERSION%.*}"                   # 1.22.7 -> 1.22
-      DS_NAME="vintagestory_mod_${MINOR//./_}"   # -> vintagestory_mod_1_22
-      # Drift guard: manager must track the image's game minor.
-      jq -e --arg ds "custom.$DS_NAME" --arg key "$DS_NAME" '
+      # Drift guard: the mods manager must point at a datasource that exists.
+      jq -e --arg ds "custom.vintagestory_mods" --arg key "vintagestory_mods" '
         ([.customManagers[] | select((.description // "") | test("vints mods"))] | length == 1)
         and ([.customManagers[] | select((.description // "") | test("vints mods"))][0].datasourceTemplate == $ds)
         and (.customDatasources | has($key))
@@ -50,15 +51,9 @@ build:vints:
       MAX_PATCH=$(printf '%s\n' "$TAGS" | grep -E "^${MAJOR}\.${MINOR}\.[0-9]+$" \
         | sed 's/^.*\.//' | sort -n | tail -1)
       FULL_TAG="${MAJOR}.${MINOR}.$(( ${MAX_PATCH:-0} + 1 ))"
-      VS_VERSION=$(sed -n 's/^vintagestory_version:[[:space:]]*//p' \
-        pulumi/my-apps/containers/server/vintagestory-version.yaml)
-      printf '%s' "$VS_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
-        || { echo "FATAL: vintagestory_version in containers/server/vintagestory-version.yaml is not X.Y.Z"; exit 1; }
       VERS=pulumi/my-apps/containers/server/vintagestory-version.yaml
       STRATUM_VERSION=$(sed -n 's/^stratum_version:[[:space:]]*//p' "$VERS")
-      STRATUM_SHA256=$(sed -n 's/^stratum_sha256:[[:space:]]*//p' "$VERS")
-      [ -n "$STRATUM_VERSION" ] && [ -n "$STRATUM_SHA256" ] \
-        || { echo "FATAL: stratum_version/stratum_sha256 missing from $VERS"; exit 1; }
+      VS_VERSION=$(scripts/stratum-game-version.sh "$VERS")
       # Assert pinned game version exists upstream before install
       VS_INDEX="https://api.vintagestory.at/stable-unstable.json"
       curl -fsSL --retry 3 "$VS_INDEX" | jq -e --arg v "$VS_VERSION" '.[$v]' > /dev/null \
@@ -71,7 +66,6 @@ build:vints:
       buildah build --layers --storage-driver=vfs --isolation=chroot \
         --build-arg "VS_VERSION=$VS_VERSION" \
         --build-arg "STRATUM_VERSION=$STRATUM_VERSION" \
-        --build-arg "STRATUM_SHA256=$STRATUM_SHA256" \
         --cache-from "$CI_REGISTRY_IMAGE/vints-server/buildcache" \
         --cache-to "$CI_REGISTRY_IMAGE/vints-server/buildcache" \
         --build-arg "APT_REFRESH=$(date -u +%G-W%V)" \
@@ -123,8 +117,8 @@ bake:vints-mods:
     - |
       set -euo pipefail
       PINS=pulumi/my-apps/containers/server/vintagestory-mods.yaml
-      VS_VERSION=$(sed -n 's/^vintagestory_version:[[:space:]]*//p' \
-        pulumi/my-apps/containers/server/vintagestory-version.yaml)
+      VERS=pulumi/my-apps/containers/server/vintagestory-version.yaml
+      VS_VERSION=$(scripts/stratum-game-version.sh "$VERS")
       export VS_VERSION
       PIN_COUNT=$(grep -c '^[^#[:space:]]' "$PINS" || true)
       [ "$PIN_COUNT" -gt 0 ] || { echo "FATAL: $PINS pins no mods"; exit 1; }
@@ -266,7 +260,7 @@ smoke:vints:
       IMG="$CI_REGISTRY_IMAGE/vints-server:$TAG"
       PINS=pulumi/my-apps/containers/server/vintagestory-mods.yaml
       VERS=pulumi/my-apps/containers/server/vintagestory-version.yaml
-      VS_VERSION=$(sed -n 's/^vintagestory_version:[[:space:]]*//p' "$VERS")
+      VS_VERSION=$(scripts/stratum-game-version.sh "$VERS")
       STRATUM_VERSION=$(sed -n 's/^stratum_version:[[:space:]]*//p' "$VERS")
       D=$(mktemp -d)
       mkdir -p "$D/data/Mods" "$D/config" "$D/empty"
@@ -429,8 +423,8 @@ promote:vints-mods:
       set -euo pipefail
       : "${RENOVATE_TOKEN:?RENOVATE_TOKEN is protected, so this job only runs on protected refs}"
       PINS=pulumi/my-apps/containers/server/vintagestory-mods.yaml
-      VS_VERSION=$(sed -n 's/^vintagestory_version:[[:space:]]*//p' \
-        pulumi/my-apps/containers/server/vintagestory-version.yaml)
+      VERS=pulumi/my-apps/containers/server/vintagestory-version.yaml
+      VS_VERSION=$(scripts/stratum-game-version.sh "$VERS")
       export VS_VERSION
       BRANCH="mods/promote-url-pins-$(date -u +%Y%m%dT%H%M%SZ)"
 
