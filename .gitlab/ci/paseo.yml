@@ -1,4 +1,4 @@
-# Paseo image build; vfs needs one full tree copy per stage, not per step.
+# Paseo image build; vfs copies the whole tree per committed layer.
 build:paseo:
   stage: build
   image: quay.io/containers/buildah:v1.43.4-immutable
@@ -12,45 +12,16 @@ build:paseo:
       printf '%s' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
         || { echo "FATAL: paseo_image_tag in pulumi/versions.yaml is not X.Y.Z"; exit 1; }
       echo "Building $REPO:$TAG"
-      # overlay shares unchanged files; vfs copies the whole tree per layer.
-      DRIVER=vfs
-      for d in overlay fuse-overlayfs vfs; do
-        ROOT="$HOME/.local/share/containers/storage-$d"
-        if buildah --root "$ROOT" --runroot "$ROOT-run" --storage-driver="$d" \
-          from scratch --name probe > /dev/null 2>&1; then
-          buildah --root "$ROOT" --runroot "$ROOT-run" --storage-driver="$d" \
-            rm probe > /dev/null 2>&1 || true
-          DRIVER=$d
-          break
-        fi
-      done
-      echo "storage driver: $DRIVER"
-      ROOT="$HOME/.local/share/containers/storage-$DRIVER"
-      B=(buildah --root "$ROOT" --runroot "$ROOT-run" --storage-driver "$DRIVER")
-      df -h "$ROOT" || true
-      du -sh "$ROOT" 2> /dev/null || true
-      free_gb=$(df --output=avail -BG "$ROOT" 2> /dev/null | tail -1 | tr -dc '0-9' || true)
-      if [ "${free_gb:-0}" -lt 25 ]; then
-        "${B[@]}" rm --all || true
-        "${B[@]}" rmi --all || true
-        "${B[@]}" prune -a -f || true
-      fi
-      "${B[@]}" login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
-      CACHE=()
-      if [ "$DRIVER" != vfs ]; then
-        CACHE=(--layers
-          --cache-from "$CI_REGISTRY_IMAGE/paseo/buildcache"
-          --cache-to "$CI_REGISTRY_IMAGE/paseo/buildcache")
-      fi
-      "${B[@]}" build --isolation=chroot --format docker "${CACHE[@]}" \
+      # No --layers and no registry cache: five stage copies fit, ~21 layer copies do not.
+      buildah login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+      buildah build --storage-driver=vfs --isolation=chroot --format docker \
         --build-arg "APT_REFRESH=$(date -u +%G-W%V)" \
         --tag "$REPO:$TAG" \
         pulumi/my-apps/containers/paseo
-      "${B[@]}" push --creds "$CI_REGISTRY_USER:$CI_REGISTRY_PASSWORD" "$REPO:$TAG"
+      buildah push --storage-driver=vfs --creds "$CI_REGISTRY_USER:$CI_REGISTRY_PASSWORD" "$REPO:$TAG"
   rules:
     - if: $CI_PIPELINE_SOURCE == "push"
       changes:
         - pulumi/my-apps/containers/paseo/**
         - .gitlab/ci/paseo.yml
     - when: never
-
