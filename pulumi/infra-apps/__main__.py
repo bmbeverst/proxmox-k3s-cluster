@@ -814,27 +814,27 @@ traefik_default_tls = CustomResource(
     opts=ResourceOptions(depends_on=[wildcard_cert]),
 )
 
-# The Mosquitto cert (my-apps) only carries DNS:mqtt.lenatin.org, and that name
-# has no public record because DNS-01 issuance does not need one. Pin it to the
-# broker's LAN VIP so in-cluster clients can verify the cert by hostname; every
-# other name in the zone still resolves via the default block. k3s imports
-# /etc/coredns/custom/*.server as top-level server blocks.
+# The router answers SERVFAIL instead of NXDOMAIN, and musl treats that as fatal for
+# the `search lenatin.org` suffix every hostNetwork pod inherits, so forward this zone
+# to public resolvers. mqtt.lenatin.org has no public record: pin it to the broker VIP.
 MOSQUITTO_TLS_HOST = "mqtt.lenatin.org"
 MOSQUITTO_LB_IP = "10.10.1.64"  # owned by my-apps/homeassistant.py
-COREDNS_MQTT_SERVER = f"""\
-{MOSQUITTO_TLS_HOST}:53 {{
+LAN_DNS_DOMAIN = "lenatin.org"
+PUBLIC_DNS_SERVERS = "1.1.1.1 1.0.0.1"
+COREDNS_LENATIN_SERVER = f"""\
+{LAN_DNS_DOMAIN}:53 {{
     errors
     hosts {{
         {MOSQUITTO_LB_IP} {MOSQUITTO_TLS_HOST}
         fallthrough
     }}
-    forward . /etc/resolv.conf
+    forward . {PUBLIC_DNS_SERVERS}
 }}
 """
 coredns_custom = k8s.core.v1.ConfigMap(
     "coredns-custom",
     metadata={"name": "coredns-custom", "namespace": "kube-system"},
-    data={"mqtt.server": COREDNS_MQTT_SERVER},
+    data={"lenatin.server": COREDNS_LENATIN_SERVER},
 )
 
 # Cloudflare origin lock-down.
