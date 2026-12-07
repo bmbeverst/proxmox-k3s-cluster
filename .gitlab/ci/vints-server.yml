@@ -2,7 +2,7 @@
 # Resolve mod pins from repo; no image tag hop.
 check:vints-mods:
   stage: test
-  image: quay.io/containers/podman:v5.8.7-immutable
+  image: quay.io/containers/podman:v5.8.9-immutable
   rules:
     - if: $CI_PIPELINE_SOURCE == "push"
       changes:
@@ -101,7 +101,7 @@ build:vints:
 # Publishes the depot image; pods seed from registry.
 bake:vints-mods:
   stage: build
-  image: quay.io/containers/podman:v5.8.7-immutable
+  image: quay.io/containers/podman:v5.8.9-immutable
   rules:
     - if: $CI_PIPELINE_SOURCE == "push"
       changes:
@@ -243,7 +243,7 @@ container_scanning:vints:
 # Smoke tests: boot each image, assert it starts.
 smoke:vints:
   stage: smoke
-  image: quay.io/containers/podman:v5.8.7-immutable
+  image: quay.io/containers/podman:v5.8.9-immutable
   rules:
     - if: $CI_PIPELINE_SOURCE == "push"
       changes:
@@ -408,7 +408,7 @@ smoke:vints:
 # URL pin -> tracked pin via resolver's --promote.
 promote:vints-mods:
   stage: maintenance
-  image: quay.io/containers/podman:v5.8.7-immutable
+  image: quay.io/containers/podman:v5.8.9-immutable
   # Own schedule (RUN_KIND=promote); branch cut from tip merges.
   rules:
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
