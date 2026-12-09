@@ -45,7 +45,14 @@ RUN apt-get update \
 RUN groupadd --system --gid 1001 vints \
  && useradd --system --uid 1001 --gid 1001 --home-dir /serverfiles --shell /bin/bash vints \
  && mkdir -p /entrypoints
-COPY --from=bake --chown=1001:1001 /serverfiles /serverfiles
+# cp -a, not COPY: COPY stamps the new /serverfiles dir with the build time, so the game layer re-diffs.
+RUN --mount=type=bind,from=bake,source=/serverfiles,target=/baked \
+    set -eux; \
+    mkdir -p /serverfiles; \
+    cp -a /baked/. /serverfiles/; \
+    find /serverfiles -exec touch -h -d @0 {} +; \
+    drift="$(find /serverfiles -newermt @1 -print -quit)"; \
+    test -z "$drift" || { echo "FATAL: $drift still carries a build-time mtime, so this layer re-diffs every build" >&2; exit 1; }
 COPY --chmod=0755 entrypoints/ /entrypoints/
 # Console entry point; FIFO path in start-vints.sh.
 RUN ln -s /entrypoints/vints-console.sh /usr/local/bin/vints-console
