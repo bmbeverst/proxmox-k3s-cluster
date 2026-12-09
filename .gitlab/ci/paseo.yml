@@ -1,7 +1,7 @@
 # Paseo image build; vfs copies the whole tree per committed layer.
 build:paseo:
   stage: build
-  image: quay.io/containers/buildah:v1.43.4-immutable
+  image: quay.io/containers/buildah:v1.46.1-immutable
   # Shared group: parallel vfs builds exhausted the runner's disk.
   resource_group: image-builds
   script:

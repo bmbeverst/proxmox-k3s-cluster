@@ -1,9 +1,9 @@
 # Paseo + Cline + toolchain; Renovate tracks PASEO_BASE_TAG.
 # One stage per tool: a tool bump rebuilds only its stage plus the cheap COPYs.
 # renovate: datasource=docker depName=ghcr.io/getpaseo/paseo
-ARG PASEO_BASE_TAG=0.11.2
+ARG PASEO_BASE_TAG=0.19.1
 # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
-ARG UV_VERSION=0.13.0
+ARG UV_VERSION=0.13.13
 
 # Cline stage: reuses the paseo base (node + npm); no extra pull.
 FROM ghcr.io/getpaseo/paseo:${PASEO_BASE_TAG} AS cline
@@ -16,7 +16,7 @@ RUN set -eux; \
 # Pulumi CLI stage: tarball fetch, verified against upstream checksums.
 FROM ghcr.io/getpaseo/paseo:${PASEO_BASE_TAG} AS pulumi
 # renovate: datasource=github-releases depName=pulumi/pulumi
-ARG PULUMI_VERSION=3.278.0
+ARG PULUMI_VERSION=3.279.0
 RUN set -eux; \
     [ "$(uname -m)" = x86_64 ] || { echo "FATAL: tarball is linux-x64 only"; exit 1; }; \
     mkdir -p /opt/bin; \

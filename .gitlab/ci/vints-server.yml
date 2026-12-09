@@ -32,7 +32,7 @@ check:vints-mods:
 
 build:vints:
   stage: build
-  image: quay.io/containers/buildah:v1.43.4-immutable
+  image: quay.io/containers/buildah:v1.46.1-immutable
   # "max patch + 1" serialises tag computation.
   resource_group: image-builds
   script:

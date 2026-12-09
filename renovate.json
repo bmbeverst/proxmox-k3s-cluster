@@ -4,7 +4,7 @@
     "config:recommended",
     "customManagers:dockerfileVersions"
   ],
-  "minimumReleaseAge": "7 days",
+  "minimumReleaseAge": "5 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "automerge": true,
   "platformAutomerge": true,
@@ -205,6 +205,31 @@
       "versioning": "helm",
       "groupName": "non-critical cluster deps",
       "groupSlug": "non-critical-cluster-deps"
+    },
+    {
+      "description": "One PR per image: the paseo Dockerfile (base, uv, cline, pulumi) plus its panel deps move together",
+      "matchFileNames": [
+        "pulumi/my-apps/containers/paseo/**"
+      ],
+      "groupName": "paseo image",
+      "groupSlug": "paseo-image"
+    },
+    {
+      "description": "One PR per image: the vints Dockerfile, dotnet, the Stratum pin and the mod pins move together",
+      "matchFileNames": [
+        "pulumi/my-apps/containers/server/**"
+      ],
+      "groupName": "vints server",
+      "groupSlug": "vints-server"
+    },
+    {
+      "description": "One PR for the CI runner images: the pipeline file and the per-image job files",
+      "matchFileNames": [
+        ".gitlab-ci.yml",
+        ".gitlab/ci/**"
+      ],
+      "groupName": "ci images",
+      "groupSlug": "ci-images"
     }
   ],
   "customManagers": [

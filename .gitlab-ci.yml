@@ -75,7 +75,7 @@ secret_detection:
 # Keeps a pipeline on renovate branches (auto-merge needs one).
 keepalive:renovate:
   stage: test
-  image: alpine:3.22
+  image: alpine:3.24
   script:
     # Single-quoted: unquoted colon breaks YAML parsing.
     - 'echo "renovate branch: nothing to build"'
