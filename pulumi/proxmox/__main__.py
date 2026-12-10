@@ -49,13 +49,13 @@ NODES: list[NodeConfig] = [
         "pool_disk_gb": 32,
         "full_clone": True,
     },
-    # a2: cache=unsafe like node4; 8192 MiB after paseo OOM.
+    # a2: cache=unsafe like node4; 7 GiB.
     {
         "name": "node6",
         "vm_id": 116,
         "ip": "10.10.1.46/24",
         "node_name": "pve2",
-        "memory_mb": 8192,
+        "memory_mb": 7168,
         "disk_gb": 40,
         "pool_disk_gb": 32,
         "cache": "unsafe",
