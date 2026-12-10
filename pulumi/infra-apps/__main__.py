@@ -672,6 +672,11 @@ snapshot_controller = k8s.helm.v3.Release(
             "installCRDs": True,
             "keepCRDs": True,
             "controller": {
+                # One retry per 90 min; the default 1 s to 5 min backoff hammered pve2.
+                "args": {
+                    "retryIntervalStart": "90m",
+                    "retryIntervalMax": "90m",
+                },
                 "affinity": CONTROL_PLANE_AFFINITY,
                 "tolerations": CONTROL_PLANE_TOLERATIONS,
                 "resources": {
