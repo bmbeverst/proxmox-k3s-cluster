@@ -1,0 +1,169 @@
+# Vints stand-in: the game-port counter/forwarder that keeps the port bound
+# while the vints server scales to zero.
+build:standin:
+  stage: build
+  image: quay.io/containers/buildah:v1.46.1-immutable
+  # Shared group: parallel vfs builds exhausted the runner's disk.
+  resource_group: image-builds
+  script:
+    - |
+      set -euo pipefail
+      # skopeo handles registry auth and pagination
+      dnf -y -q install skopeo jq
+      REPO="$CI_REGISTRY_IMAGE/vints-standin"
+      TAG=$(grep '^vints_standin_image_tag:' pulumi/versions.yaml | awk '{print $2}')
+      printf '%s' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+        || { echo "FATAL: vints_standin_image_tag in pulumi/versions.yaml is not X.Y.Z"; exit 1; }
+      MAJOR="${TAG%%.*}"; REST="${TAG#*.}"; MINOR="${REST%%.*}"
+      # A repository that has never been published makes list-tags fail.
+      TAGS=$(skopeo list-tags --retry-times 3 \
+        --creds "$CI_REGISTRY_USER:$CI_REGISTRY_PASSWORD" "docker://$REPO" \
+        | jq -r '.Tags[]' 2>/dev/null) || TAGS=""
+      [ -n "$TAGS" ] || echo "WARNING: no tags readable in $REPO; assuming a first publish"
+      MAX_PATCH=$(printf '%s\n' "$TAGS" | grep -E "^${MAJOR}\.${MINOR}\.[0-9]+$" \
+        | sed 's/^.*\.//' | sort -n | tail -1 || true)
+      FULL_TAG="${MAJOR}.${MINOR}.$(( ${MAX_PATCH:-0} + 1 ))"
+      echo "Building $REPO:$FULL_TAG (track ${MAJOR}.${MINOR})"
+      buildah login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+      buildah build --layers --storage-driver=vfs --isolation=chroot --format docker \
+        --build-arg "APT_REFRESH=$(date -u +%G-W%V)" \
+        --tag "$REPO:$FULL_TAG" \
+        --tag "$REPO:latest" \
+        pulumi/my-apps/containers/standin
+      # A published tag is never re-pushed
+      LATEST_TAGS=$(skopeo list-tags --retry-times 3 \
+        --creds "$CI_REGISTRY_USER:$CI_REGISTRY_PASSWORD" "docker://$REPO" \
+        | jq -r '.Tags[]' 2>/dev/null) || LATEST_TAGS=""
+      if printf '%s\n' "$LATEST_TAGS" | grep -qx "$FULL_TAG"; then
+        echo "FATAL: vints-standin:$FULL_TAG was published while building; refusing to overwrite"; exit 1
+      fi
+      buildah push --storage-driver=vfs --creds "$CI_REGISTRY_USER:$CI_REGISTRY_PASSWORD" \
+        "$REPO:$FULL_TAG" "docker://$REPO:$FULL_TAG"
+      buildah push --storage-driver=vfs --creds "$CI_REGISTRY_USER:$CI_REGISTRY_PASSWORD" \
+        "$REPO:latest" "docker://$REPO:latest"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push"
+      changes:
+        - pulumi/my-apps/containers/standin/**
+        - .gitlab/ci/vints-standin.yml
+        - pulumi/versions.yaml
+    - when: never
+
+container_scanning:standin:
+  extends: container_scanning
+  stage: scan
+  variables:
+    CS_IMAGE: "$CI_REGISTRY_IMAGE/vints-standin:latest"
+    CS_DOCKERFILE_PATH: "pulumi/my-apps/containers/standin/Dockerfile"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push"
+      changes:
+        - pulumi/my-apps/containers/standin/**
+        - .gitlab/ci/vints-standin.yml
+
+
+# Smoke: hold a waiting client, filter scans, count from real clients only.
+smoke:standin:
+  stage: smoke
+  image: quay.io/containers/podman:v5.8.9-immutable
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push"
+      changes:
+        - pulumi/my-apps/containers/standin/**
+        - .gitlab/ci/vints-standin.yml
+    - when: never
+  script:
+    - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - podman rm -f smoke-standin >/dev/null 2>&1 || true
+    - |
+      set -e
+      die() { echo "smoke FAILED: $1"; cat /tmp/probe.out 2>/dev/null || true; podman logs smoke-standin 2>/dev/null || true; podman rm -f smoke-standin >/dev/null 2>&1 || true; exit 1; }
+      IMG="$CI_REGISTRY_IMAGE/vints-standin:latest"
+      metrics() {
+        podman exec smoke-standin python -c \
+          'import urllib.request;print(urllib.request.urlopen("http://127.0.0.1:9091/metrics",timeout=5).read().decode())'
+      }
+      want() {  # $1 = expected sample line, $2 = failure text
+        out=$(metrics) || die "the metrics endpoint did not answer"
+        printf '%s\n' "$out" | grep -qx "$1" || { printf '%s\n' "$out"; die "$2"; }
+      }
+      udp() {  # $1 = payload; fails when nothing comes back
+        podman exec smoke-standin python -c \
+          "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(5);s.sendto(b'$1',('127.0.0.1',42420));print(s.recvfrom(65535)[0].decode())"
+      }
+      # The fake server listens on 14242, not on the real service name.
+      podman run -d --name smoke-standin -e VINTS_TARGET=127.0.0.1:14242 "$IMG" \
+        || die "could not start the stand-in container"
+      podman cp pulumi/my-apps/containers/standin/fake-vints.py smoke-standin:/tmp/fake-vints.py
+      sleep 1
+
+      # 1) server asleep: a client that speaks is counted, held, and not dropped
+      rm -f /tmp/probe.out
+      ( podman exec smoke-standin python -c \
+        'import socket;s=socket.create_connection(("127.0.0.1",42420),5);s.settimeout(60);s.sendall(b"ping-tcp");print(s.recv(65535).decode())' \
+        > /tmp/probe.out 2>&1 ) &
+      probe_pid=$!
+      sleep 4
+      want 'vints_standin_packets_total{proto="tcp"} 1' "the waiting client was not counted"
+      want 'vints_standin_wake_events_total{proto="tcp"} 1' "a client that spoke was not a wake event"
+      want 'vints_standin_sessions 1' "the waiting client did not hold a session"
+      echo "cold-start hold OK"
+
+      # 2) the server comes up: the held connection completes with no client retry
+      podman exec -d smoke-standin python /tmp/fake-vints.py
+      ok=""
+      for i in $(seq 1 30); do
+        grep -q 'ack:ping-tcp' /tmp/probe.out 2>/dev/null && { ok=1; break; }
+        sleep 1
+      done
+      [ -n "$ok" ] || die "the held connection never completed once the server came up"
+      wait "$probe_pid" 2>/dev/null || true
+      echo "cold-start completion OK"
+
+      # 3) the session closes when the client leaves
+      sleep 2
+      want 'vints_standin_sessions 0' "the session did not close after the client left"
+
+      # 4) a connect that says nothing is a scan: counted, but never a wake
+      podman exec smoke-standin python -c \
+        'import socket;s=socket.create_connection(("127.0.0.1",42420),5);s.close()'
+      sleep 2
+      want 'vints_standin_packets_total{proto="tcp"} 2' "the silent connect was not counted"
+      want 'vints_standin_wake_events_total{proto="tcp"} 1' "a silent connect counted as a wake"
+      echo "silent-connect filter OK"
+
+      # 5) one datagram: forwarded, but below the wake threshold
+      out=$(udp ping-udp) || die "the udp datagram was not forwarded"
+      [ "$out" = "ack:ping-udp" ] || die "udp reply was '$out'"
+      want 'vints_standin_packets_total{proto="udp"} 1' "the udp datagram was not counted"
+      want 'vints_standin_wake_events_total{proto="udp"} 0' "one datagram counted as a wake"
+      echo "udp forward OK, single datagram filtered"
+
+      # 6) the burst of a real client does wake it (one socket: one client address)
+      out=$(podman exec smoke-standin python -c 'import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(5);s.sendto(b"burst",("127.0.0.1",42420));s.recvfrom(65535);s.sendto(b"burst",("127.0.0.1",42420));s.recvfrom(65535);s.sendto(b"burst",("127.0.0.1",42420));s.recvfrom(65535);print("done")') || die "the burst was not forwarded"
+      [ "$out" = "done" ] || die "burst reply was '$out'"
+      want 'vints_standin_packets_total{proto="udp"} 4' "the burst was not counted"
+      want 'vints_standin_wake_events_total{proto="udp"} 1' "the burst did not count as a wake"
+      want 'vints_standin_udp_flows 2' "the udp flow gauge is not 2"
+      echo "udp wake threshold OK"
+
+      # 7) server asleep again: no reply, but the packet is still counted
+      podman exec smoke-standin python -c \
+        'import os,signal;os.kill(int(open("/tmp/fake-vints.pid").read()), signal.SIGKILL)'
+      sleep 1
+      if udp ping-udp >/dev/null 2>&1; then
+        die "a datagram was answered with the server down"
+      fi
+      want 'vints_standin_packets_total{proto="udp"} 5' "the asleep-server datagram was not counted"
+      echo "asleep-server wake count OK"
+
+      # 8) SIGTERM shuts down promptly instead of waiting out the grace period
+      start=$(date +%s)
+      podman stop --time 20 smoke-standin >/dev/null 2>&1 || die "the container did not stop"
+      took=$(( $(date +%s) - start ))
+      [ "$took" -le 5 ] || die "shutdown took ${took}s: SIGTERM is being ignored"
+      echo "signal handling OK (${took}s)"
+      echo "stand-in smoke OK"
+    - podman rm -f smoke-standin >/dev/null 2>&1 || true
+
+

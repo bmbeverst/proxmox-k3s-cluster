@@ -19,6 +19,7 @@ include:
   - template: Security/Container-Scanning.gitlab-ci.yml
   # One file per image: editing one does not trigger the others' builds.
   - local: .gitlab/ci/vints-server.yml
+  - local: .gitlab/ci/vints-standin.yml
   - local: .gitlab/ci/paseo.yml
 
 # Enable once per clone: make hooks (see README)

@@ -1,0 +1,2 @@
+# Smoke-test peer; the job copies it into the container, the image never ships it.
+fake-vints.py
