@@ -468,6 +468,13 @@ piraeus = k8s.helm.v3.Release(
         values={
             # LINSTOR brain was BestEffort; no limit (-Xmx8G).
             "linstorCluster": {
+                # 20 MiB/s per DRBD device; pve2's single HDD cannot absorb unlimited resync.
+                "properties": [
+                    {
+                        "name": "DrbdOptions/PeerDevice/resync-rate",
+                        "value": "20480",
+                    }
+                ],
                 # Satellites must run on every node: each volume's third quorum vote (a diskless
                 # replica) lives on a control plane today, and LINSTOR may place one anywhere.
                 # Declared explicitly so a future re-render can't drop it and silently remove
