@@ -93,7 +93,7 @@ def register(namespace):
                             ],
                             # Measured 107 MiB idle. Page cache reclaimable, no OOM.
                             resources=k8s.core.v1.ResourceRequirementsArgs(
-                                requests={"cpu": "50m", "memory": "128Mi"},
+                                requests={"cpu": "50m", "memory": "144Mi"},
                                 limits={"cpu": "500m", "memory": "256Mi"},
                             ),
                             # Health is unauthenticated; first boot migrates DB.

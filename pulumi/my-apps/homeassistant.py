@@ -352,7 +352,7 @@ def register(namespace):
                                 ),
                             ],
                             resources=k8s.core.v1.ResourceRequirementsArgs(
-                                requests={"cpu": "100m", "memory": "512Mi"},
+                                requests={"cpu": "100m", "memory": "864Mi"},
                                 # No CPU limit: startup and updates spike.
                                 limits={"memory": "1Gi"},
                             ),

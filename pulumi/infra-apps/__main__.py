@@ -296,7 +296,7 @@ kube_vip = k8s.helm.v3.Release(
                 "vip_nodename": {"fieldRef": {"fieldPath": "spec.nodeName"}},
             },
             "resources": {
-                "requests": {"cpu": "10m", "memory": "32Mi"},
+                "requests": {"cpu": "10m", "memory": "48Mi"},
                 "limits": {"cpu": "100m", "memory": "64Mi"},
             },
         },
@@ -348,7 +348,7 @@ kube_vip_lb = k8s.helm.v3.Release(
                 "vip_nodename": {"fieldRef": {"fieldPath": "spec.nodeName"}},
             },
             "resources": {
-                "requests": {"cpu": "10m", "memory": "32Mi"},
+                "requests": {"cpu": "10m", "memory": "48Mi"},
                 "limits": {"cpu": "100m", "memory": "64Mi"},
             },
         },
@@ -383,7 +383,7 @@ topologySpreadConstraints:
 resources:
   requests:
     cpu: 50m
-    memory: 64Mi
+    memory: 112Mi
   limits:
     memory: 256Mi
 """,
@@ -747,6 +747,13 @@ cert_manager = k8s.helm.v3.Release(
             "resources": {
                 "requests": {"cpu": "10m", "memory": "64Mi"},
                 "limits": {"cpu": "100m", "memory": "128Mi"},
+            },
+            # Requests only: these two side controllers were BestEffort.
+            "cainjector": {
+                "resources": {"requests": {"memory": "64Mi"}},
+            },
+            "webhook": {
+                "resources": {"requests": {"memory": "32Mi"}},
             },
         },
         timeout=600,
@@ -1146,7 +1153,7 @@ kube_state_metrics = k8s.helm.v3.Release(
             "fullnameOverride": "kube-state-metrics",
             "replicas": 1,
             "resources": {
-                "requests": {"cpu": "10m", "memory": "64Mi"},
+                "requests": {"cpu": "10m", "memory": "80Mi"},
             },
         },
         timeout=600,
@@ -1170,7 +1177,7 @@ reloader = k8s.helm.v3.Release(
                 "reloadOnCreate": True,
                 "deployment": {
                     "resources": {
-                        "requests": {"cpu": "10m", "memory": "64Mi"},
+                        "requests": {"cpu": "10m", "memory": "96Mi"},
                         "limits": {"memory": "128Mi"},
                     },
                 },
@@ -1196,7 +1203,7 @@ keda = k8s.helm.v3.Release(
             "webhooks": {"enabled": False},
             "resources": {
                 "operator": {
-                    "requests": {"cpu": "50m", "memory": "100Mi"},
+                    "requests": {"cpu": "50m", "memory": "128Mi"},
                     "limits": {"memory": "256Mi"},
                 },
                 "metricServer": {
