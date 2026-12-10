@@ -1082,6 +1082,38 @@ vmsingle = k8s.helm.v3.Release(
                                     },
                                 ],
                             },
+                            # vints stand-in: the scale-to-zero wake/keepalive signal.
+                            # 5s matches the ScaledObject pollingInterval.
+                            {
+                                "job_name": "vints-standin",
+                                "scrape_interval": "5s",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "pod",
+                                        "namespaces": {"names": ["vintagestory"]},
+                                    }
+                                ],
+                                "relabel_configs": [
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_label_app"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "vints-standin",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_container_port_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "metrics",
+                                    },
+                                    {
+                                        "action": "labelmap",
+                                        "regex": "__meta_kubernetes_pod_label_(.+)",
+                                    },
+                                ],
+                            },
                         ],
                     },
                 },
