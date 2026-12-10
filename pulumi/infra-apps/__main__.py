@@ -559,6 +559,13 @@ piraeus = k8s.helm.v3.Release(
                             "containers": [
                                 {
                                     "name": "linstor-satellite",
+                                    # Chart default 30 s is shorter than observed 32-41 s startup.
+                                    "startupProbe": {
+                                        "tcpSocket": {"port": "linstor"},
+                                        "periodSeconds": 10,
+                                        "failureThreshold": 9,
+                                        "timeoutSeconds": 5,
+                                    },
                                     "resources": {
                                         "requests": {
                                             "cpu": "100m",
