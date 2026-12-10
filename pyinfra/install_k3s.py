@@ -134,6 +134,17 @@ systemd.service(
     _sudo=True,
 )
 
+# Flatcar has no /etc/lvm/lvm.conf, so the satellite disables udev and loses LV nodes (piraeus-operator#728).
+files.put(
+    name="Install /etc/lvm/lvm.conf so the LINSTOR satellite keeps udev integration",
+    src="files/lvm.conf",
+    dest="/etc/lvm/lvm.conf",
+    mode="644",
+    user="root",
+    group="root",
+    _sudo=True,
+)
+
 # Load DRBD 9 at boot from the cached build instead of compiling it in the satellite.
 files.put(
     name="Install DRBD cache modprobe rule",
