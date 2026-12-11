@@ -1,7 +1,7 @@
 # Vintage Story server image running the Stratum fork.
 
 # renovate: datasource=docker depName=mcr.microsoft.com/dotnet/runtime
-ARG DOTNET_TAG=10.0.12
+ARG DOTNET_TAG=10.0.16
 
 # Game bake stage: only the bake apt line and the three args re-run here.
 FROM mcr.microsoft.com/dotnet/runtime:${DOTNET_TAG} AS bake
