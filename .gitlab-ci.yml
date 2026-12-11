@@ -35,7 +35,7 @@ container_scanning:
 # Weekly only; the local pre-push hook guards pushes.
 lint:python:
   stage: test
-  image: python:3.13-slim
+  image: python:3.15-slim
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_PIPELINE_SCHEDULE_DESCRIPTION == "weekly SAST"
     - when: never
@@ -76,7 +76,7 @@ secret_detection:
 # Keeps a pipeline on renovate branches (auto-merge needs one).
 keepalive:renovate:
   stage: test
-  image: alpine:3.24
+  image: alpine:3.25
   script:
     # Single-quoted: unquoted colon breaks YAML parsing.
     - 'echo "renovate branch: nothing to build"'
@@ -88,7 +88,7 @@ renovate:
   stage: maintenance
   image:
     # Renovate's gitlabci manager will update this
-    name: renovate/renovate:44.14.7
+    name: renovate/renovate:44.264.1
     entrypoint: [""] # the image entrypoint is the renovate binary itself
   variables:
     RENOVATE_PLATFORM: "gitlab"
