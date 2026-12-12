@@ -1,0 +1,143 @@
+# vmalert rules. `__main__.py` loads this file and passes it as the chart's
+# `server.config`, so the rules ship with the stack instead of being hand-applied.
+#
+# Every metric name below comes from a job in the vmsingle scrape config:
+#   kube_*                     -> kube-state-metrics
+#   kubelet_volume_stats_*     -> kubelet-resources
+#   node_zfs_*, node_filesystem_*, up{job="omv"} -> omv (node_exporter on the NAS)
+#   volsync_*                  -> volsync
+#   vints_standin_*            -> vints-standin
+groups:
+  - name: cluster
+    rules:
+      - alert: NodeNotReady
+        expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node {{ $labels.node }} is NotReady"
+          description: kubelet has not reported Ready for 5m.
+
+      - alert: PodCrashLooping
+        expr: >-
+          max_over_time(
+            kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[5m]
+          ) >= 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} is crash-looping"
+
+      - alert: DeploymentReplicasUnavailable
+        expr: kube_deployment_status_replicas_unavailable > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $labels.namespace }}/{{ $labels.deployment }} has
+            {{ $value }} unavailable replicas
+
+      - alert: PVCAlmostFull
+        expr: >-
+          kubelet_volume_stats_available_bytes
+          / kubelet_volume_stats_capacity_bytes < 0.15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PVC {{ $labels.persistentvolumeclaim }} is over 85% full"
+
+      - alert: ResticCheckFailed
+        expr: kube_job_status_failed{job_name=~"restic-check-.*"} > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: The monthly restic integrity check failed.
+
+  # Each ReplicationSource syncs once a day at its own hour, so "stale" means no
+  # completed sync inside 25h. The `min_over_time(up)` guard keeps the rule quiet
+  # until a full window of scrape history exists.
+  - name: backups
+    rules:
+      - alert: BackupStale
+        expr: >-
+          increase(volsync_sync_duration_seconds_count[25h]) == 0
+          and on() min_over_time(up{job="volsync"}[25h]) == 1
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            No successful backup for {{ $labels.obj_namespace }}/{{ $labels.obj_name }}
+            in 24h
+          description: The restic mover did not complete a sync to the NAS.
+
+      - alert: BackupMissedInterval
+        expr: increase(volsync_missed_intervals_total[6h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $labels.obj_namespace }}/{{ $labels.obj_name }} overran its schedule
+          description: A sync was still running when the next one was due.
+
+      - alert: VolSyncMetricsAbsent
+        expr: absent(volsync_sync_duration_seconds_count)
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: VolSync metrics are not being scraped
+          description: Backup freshness cannot be judged while the controller is unobserved.
+
+  - name: omv
+    rules:
+      - alert: OMVDown
+        expr: up{job="omv"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "OMV (10.10.1.101) is not scrapeable"
+          description: The NAS hosts the NFS export every backup writes to.
+
+      - alert: ZfsPoolNotOnline
+        expr: node_zfs_zpool_state{job="omv",state!="online"} == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ZFS pool {{ $labels.zpool }} is {{ $labels.state }}"
+
+      - alert: OMVFilesystemAlmostFull
+        expr: >-
+          node_filesystem_avail_bytes{job="omv",fstype=~"zfs|ext4|xfs"}
+          / node_filesystem_size_bytes{job="omv",fstype=~"zfs|ext4|xfs"} < 0.10
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.mountpoint }} on OMV is over 90% full"
+
+  # The stand-in always runs; the game server scaling to zero under it is normal.
+  - name: vintagestory
+    rules:
+      - alert: VintsStandinDown
+        expr: sum(up{job="vints-standin"}) == 0 or absent(up{job="vints-standin"})
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: The vints stand-in is down
+          description: The game port is unowned, so players cannot wake the server.
+
+      - alert: VintsForwardErrors
+        expr: increase(vints_standin_forward_errors_total[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: The stand-in dropped packets bound for the game server

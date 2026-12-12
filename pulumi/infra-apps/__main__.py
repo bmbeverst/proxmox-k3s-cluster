@@ -22,6 +22,18 @@ with open(os.path.join(os.path.dirname(__file__), "..", "Chart.yaml")) as f:
     _chart_deps = {d["name"]: d for d in yaml.safe_load(f)["dependencies"]}
 
 
+# Alerting config lives in yaml/ beside this file so it ships with the stack: PKO
+# applies it from git, so changing a rule needs no image rebuild and no hand-applied
+# ConfigMap.
+def _load_alerting_file(name):
+    with open(os.path.join(os.path.dirname(__file__), "yaml", name)) as f:
+        return yaml.safe_load(f)
+
+
+ALERT_RULES = _load_alerting_file("alert-rules.yaml")
+ALERTMANAGER_CONFIG = _load_alerting_file("alertmanager.yaml")
+
+
 # Add the flatcar-specific SSL paths
 def _fix_suc_ssl_paths(
     args: pulumi.ResourceTransformArgs,
@@ -1075,7 +1087,7 @@ vmsingle = k8s.helm.v3.Release(
                                     {
                                         "source_labels": ["__name__"],
                                         "action": "keep",
-                                        # Only what KRR actually queries
+                                        # KRR's queries, plus what vmalert alerts on.
                                         "regex": (
                                             "kube_pod_info"
                                             "|kube_pod_owner"
@@ -1085,6 +1097,10 @@ vmsingle = k8s.helm.v3.Release(
                                             "|kube_pod_container_resource_requests"
                                             "|kube_pod_container_resource_limits"
                                             "|kube_pod_container_status_last_terminated_reason"
+                                            "|kube_node_status_condition"
+                                            "|kube_pod_container_status_waiting_reason"
+                                            "|kube_deployment_status_replicas_unavailable"
+                                            "|kube_job_status_failed"
                                         ),
                                     },
                                 ],
@@ -1118,6 +1134,70 @@ vmsingle = k8s.helm.v3.Release(
                                     {
                                         "action": "labelmap",
                                         "regex": "__meta_kubernetes_pod_label_(.+)",
+                                    },
+                                ],
+                            },
+                            # OMV NAS: node_exporter with its default zfs collector, so
+                            # node_zfs_zpool_state and node_filesystem_* for the pools.
+                            {
+                                "job_name": "omv",
+                                "static_configs": [{"targets": ["10.10.1.101:9100"]}],
+                            },
+                            # kubelet /metrics (not /metrics/cadvisor): PVC headroom for
+                            # kubelet_volume_stats_*, which the cAdvisor path lacks.
+                            {
+                                "job_name": "kubelet-resources",
+                                "kubernetes_sd_configs": [{"role": "node"}],
+                                "scheme": "https",
+                                "tls_config": {
+                                    "ca_file": "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt",
+                                },
+                                "bearer_token_file": "/var/run/secrets/kubernetes.io/serviceaccount/token",
+                                "metrics_path": "/metrics",
+                                "honor_timestamps": False,
+                                "relabel_configs": [
+                                    {
+                                        "action": "labelmap",
+                                        "regex": "__meta_kubernetes_node_label_(.+)",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_node_name"
+                                        ],
+                                        "target_label": "node",
+                                    },
+                                ],
+                                "metric_relabel_configs": [
+                                    {
+                                        "source_labels": ["__name__"],
+                                        "action": "keep",
+                                        "regex": "kubelet_volume_stats_.*",
+                                    },
+                                ],
+                            },
+                            # VolSync: per-ReplicationSource sync freshness. disableAuth
+                            # leaves a self-signed cert, hence insecure_skip_verify.
+                            {
+                                "job_name": "volsync",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "endpoints",
+                                        "namespaces": {"names": ["volsync-system"]},
+                                    }
+                                ],
+                                "scheme": "https",
+                                "tls_config": {"insecure_skip_verify": True},
+                                "relabel_configs": [
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_service_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "volsync-.*-metrics",
+                                    },
+                                    {
+                                        "action": "labelmap",
+                                        "regex": "__meta_kubernetes_service_label_(.+)",
                                     },
                                 ],
                             },
@@ -1158,6 +1238,53 @@ kube_state_metrics = k8s.helm.v3.Release(
         },
         timeout=600,
     ),
+)
+
+# vmalert evaluates alert-rules.yaml against vmsingle; Alertmanager routes every
+# alert to Home Assistant, which delivers to the phone over ntfy.
+vmalert = k8s.helm.v3.Release(
+    "vmalert",
+    k8s.helm.v3.ReleaseArgs(
+        chart="victoria-metrics-alert",
+        version=_chart_deps["victoria-metrics-alert"]["version"],
+        namespace="monitoring",
+        create_namespace=False,
+        repository_opts=k8s.helm.v3.RepositoryOptsArgs(
+            repo=_chart_deps["victoria-metrics-alert"]["repository"],
+        ),
+        values={
+            "server": {
+                "fullnameOverride": "vmalert",
+                "datasource": {
+                    "url": "http://vmsingle-1247bb1b-victoria-metrics-single-server:8428",
+                },
+                "notifier": {"alertmanager": {"url": "http://alertmanager:9093"}},
+                # The chart renders this to /config/alert-rules.yaml and passes --rule.
+                "config": {"alerts": ALERT_RULES},
+                "resources": {
+                    "requests": {"cpu": "20m", "memory": "48Mi"},
+                    "limits": {"memory": "128Mi"},
+                },
+            },
+            "alertmanager": {
+                "enabled": True,
+                "fullnameOverride": "alertmanager",
+                "config": ALERTMANAGER_CONFIG,
+                # Silences survive a restart; same thin pool as the other PVCs.
+                "persistentVolume": {
+                    "enabled": True,
+                    "size": "1Gi",
+                    "storageClassName": "linstor-r2-snap",
+                },
+                "resources": {
+                    "requests": {"cpu": "10m", "memory": "32Mi"},
+                    "limits": {"memory": "128Mi"},
+                },
+            },
+        },
+        timeout=600,
+    ),
+    opts=ResourceOptions(depends_on=[vmsingle, kube_state_metrics]),
 )
 
 # Reloader: restart on ConfigMap change.

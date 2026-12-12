@@ -1,0 +1,23 @@
+# Alertmanager routing. `__main__.py` loads this file into `alertmanager.config`,
+# which the chart turns into the `alertmanager-config` Secret.
+#
+# One receiver: Home Assistant. HA owns delivery (ntfy to the phone) and holds the
+# webhook id, so adding a channel means editing HA, not redeploying this stack.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: home-assistant
+  group_by:
+    - alertname
+    - severity
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: home-assistant
+    webhook_configs:
+      # ClusterIP of the HA Service; no LAN round trip, no hairpin.
+      - url: http://home-assistant.home-assistant.svc.cluster.local/api/webhook/k3s-cluster-alerts
+        send_resolved: true
