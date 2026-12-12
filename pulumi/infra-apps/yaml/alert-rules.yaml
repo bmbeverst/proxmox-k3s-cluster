@@ -41,14 +41,33 @@ groups:
             {{ $value }} unavailable replicas
 
       - alert: PVCAlmostFull
+        # Severity escalates with the metric: the two rules are disjoint, so exactly
+        # one fires. Templating `severity` off $value would churn alert identity and
+        # reset `for` on every scrape (vmalert docs).
         expr: >-
-          kubelet_volume_stats_available_bytes
-          / kubelet_volume_stats_capacity_bytes < 0.15
+          (kubelet_volume_stats_available_bytes
+          / kubelet_volume_stats_capacity_bytes < 0.15)
+          and (kubelet_volume_stats_available_bytes
+          / kubelet_volume_stats_capacity_bytes >= 0.05)
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "PVC {{ $labels.persistentvolumeclaim }} is over 85% full"
+          summary: >-
+            PVC {{ $labels.persistentvolumeclaim }} is over 85% full
+            ({{ $value | humanizePercentage }} free)
+
+      - alert: PVCFull
+        expr: >-
+          kubelet_volume_stats_available_bytes
+          / kubelet_volume_stats_capacity_bytes < 0.05
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            PVC {{ $labels.persistentvolumeclaim }} is over 95% full
+            ({{ $value | humanizePercentage }} free)
 
       - alert: ResticCheckFailed
         expr: kube_job_status_failed{job_name=~"restic-check-.*"} > 0
@@ -120,13 +139,29 @@ groups:
 
       - alert: OMVFilesystemAlmostFull
         expr: >-
-          node_filesystem_avail_bytes{job="omv",fstype=~"zfs|ext4|xfs"}
-          / node_filesystem_size_bytes{job="omv",fstype=~"zfs|ext4|xfs"} < 0.10
+          (node_filesystem_avail_bytes{job="omv",fstype=~"zfs|ext4|xfs"}
+          / node_filesystem_size_bytes{job="omv",fstype=~"zfs|ext4|xfs"} < 0.10)
+          and (node_filesystem_avail_bytes{job="omv",fstype=~"zfs|ext4|xfs"}
+          / node_filesystem_size_bytes{job="omv",fstype=~"zfs|ext4|xfs"} >= 0.03)
         for: 15m
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.mountpoint }} on OMV is over 90% full"
+          summary: >-
+            {{ $labels.mountpoint }} on OMV is over 90% full
+            ({{ $value | humanizePercentage }} free)
+
+      - alert: OMVFilesystemFull
+        expr: >-
+          node_filesystem_avail_bytes{job="omv",fstype=~"zfs|ext4|xfs"}
+          / node_filesystem_size_bytes{job="omv",fstype=~"zfs|ext4|xfs"} < 0.03
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            {{ $labels.mountpoint }} on OMV is over 97% full
+            ({{ $value | humanizePercentage }} free)
 
   # The stand-in always runs; the game server scaling to zero under it is normal.
   - name: vintagestory
