@@ -1,0 +1,29 @@
+# Stricter than `relaxed`: the full default rule set, minus the four things this
+# repo's YAML does differently on purpose.
+extends: default
+
+rules:
+  # Documents start with a key, not `---`; these files are included, not shipped.
+  document-start: disable
+  # Comments sit one space from content and may be indented with their block.
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: disable
+  indentation:
+    spaces: 2
+    indent-sequences: true
+    # The sample playbook indents tasks by 3; re-indenting it is a separate change.
+    ignore: |
+      ansible/first_playbook.yaml
+  new-lines:
+    type: unix
+  line-length:
+    max: 120
+    allow-non-breakable-words: true
+    # CI YAML runs to 350 columns, ansible to 231, and Pulumi.*.yaml is encrypted
+    # ciphertext up to 5 kB on one line; wrapping any of those is a separate change.
+    ignore: |
+      .gitlab/
+      .gitlab-ci.yml
+      ansible/
+      pulumi/*/Pulumi.*.yaml

@@ -15,3 +15,11 @@ repos:
         entry: uv run --only-group lint black
         language: system
         types: [python]
+      # Reports only: YAML has no formatter here, so it never rewrites a file.
+      - id: yamllint
+        name: yamllint
+        entry: uv run --only-group lint yamllint
+        language: system
+        types: [yaml]
+        # pyinfra renders this one through Jinja2, so it is not plain YAML.
+        exclude: ^pyinfra/files/k3s_config\.yaml$

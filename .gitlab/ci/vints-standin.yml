@@ -165,5 +165,3 @@ smoke:standin:
       echo "signal handling OK (${took}s)"
       echo "stand-in smoke OK"
     - podman rm -f smoke-standin >/dev/null 2>&1 || true
-
-
