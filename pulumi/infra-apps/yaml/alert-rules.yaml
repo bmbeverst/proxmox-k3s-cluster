@@ -122,11 +122,13 @@ groups:
           description: Nothing can mount it, so whatever needs it stays stuck.
 
       - alert: PodRestarting
-        # restarts_total is an absolute count, so increase() extrapolates the lifetime
-        # value unless the window holds a full hour of samples (55 of 60, 5% slack).
+        # Explicit 1h delta, not increase(): increase() treats the first stored
+        # sample as growth from zero, so a counter that was already at 8 when we
+        # started scraping reports 8. offset also returns nothing until the series
+        # is an hour old, which removes the warm-up false positive entirely.
         expr: >-
-          increase(kube_pod_container_status_restarts_total[1h]) > 3
-          and count_over_time(kube_pod_container_status_restarts_total[1h]) >= 55
+          (kube_pod_container_status_restarts_total
+          - kube_pod_container_status_restarts_total offset 1h) > 3
         for: 10m
         labels:
           severity: warning
@@ -157,9 +159,12 @@ groups:
   - name: backups
     rules:
       - alert: BackupStale
+        # Exact 25h delta. increase()/changes() over a window that starts inside the
+        # series' own history report the initial value as activity; the offset form
+        # simply has no data until a full day exists, so it cannot false-fire.
         expr: >-
-          changes(volsync_sync_duration_seconds_count[25h]) == 0
-          and on() count_over_time(up{job="volsync"}[25h]) >= 1400
+          (volsync_sync_duration_seconds_count
+          - volsync_sync_duration_seconds_count offset 25h) == 0
         for: 1h
         labels:
           severity: critical
@@ -170,12 +175,9 @@ groups:
           description: The restic mover did not complete a sync to the NAS.
 
       - alert: BackupMissedInterval
-        # increase(), but only once a full window of history exists: on a shorter
-        # window it extrapolates a lifetime counter and reports old misses as new.
-        # 340 of 360 samples tolerates a few gaps in 6h of 60s scrapes.
         expr: >-
-          increase(volsync_missed_intervals_total[6h]) > 0
-          and on() count_over_time(up{job="volsync"}[6h]) >= 340
+          (volsync_missed_intervals_total
+          - volsync_missed_intervals_total offset 6h) > 0
         labels:
           severity: warning
         annotations:
