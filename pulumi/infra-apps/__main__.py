@@ -1101,6 +1101,8 @@ vmsingle = k8s.helm.v3.Release(
                                             "|kube_pod_container_status_waiting_reason"
                                             "|kube_deployment_status_replicas_unavailable"
                                             "|kube_job_status_failed"
+                                            "|kube_persistentvolumeclaim_status_phase"
+                                            "|kube_pod_container_status_restarts_total"
                                         ),
                                     },
                                 ],
@@ -1172,6 +1174,47 @@ vmsingle = k8s.helm.v3.Release(
                                         "source_labels": ["__name__"],
                                         "action": "keep",
                                         "regex": "kubelet_volume_stats_.*",
+                                    },
+                                ],
+                            },
+                            # cert-manager: certificate expiry, keyed on the service
+                            # labels so the hash-suffixed release name does not matter.
+                            {
+                                "job_name": "cert-manager",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "endpoints",
+                                        "namespaces": {"names": ["cert-manager"]},
+                                    }
+                                ],
+                                "relabel_configs": [
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_service_label_app_kubernetes_io_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "cert-manager",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_service_label_app_kubernetes_io_component"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "controller",
+                                    },
+                                    {
+                                        "action": "labelmap",
+                                        "regex": "__meta_kubernetes_service_label_(.+)",
+                                    },
+                                ],
+                                "metric_relabel_configs": [
+                                    {
+                                        "source_labels": ["__name__"],
+                                        "action": "keep",
+                                        "regex": (
+                                            "certmanager_certificate_expiration_timestamp_seconds"
+                                            "|certmanager_certificate_ready_status"
+                                        ),
                                     },
                                 ],
                             },

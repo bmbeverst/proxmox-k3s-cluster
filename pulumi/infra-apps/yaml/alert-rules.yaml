@@ -77,6 +77,60 @@ groups:
         annotations:
           summary: The monthly restic integrity check failed.
 
+      # Disjoint windows, so exactly one of the pair fires. cert-manager renews well
+      # before 14d; this catches a renewal that has silently stopped working.
+      - alert: CertExpiringSoon
+        expr: >-
+          (certmanager_certificate_expiration_timestamp_seconds - time() < 14 * 86400)
+          and (certmanager_certificate_expiration_timestamp_seconds - time() > 3 * 86400)
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in
+            {{ $value | humanizeDuration }}
+
+      - alert: CertExpiringCritical
+        expr: >-
+          certmanager_certificate_expiration_timestamp_seconds - time() < 3 * 86400
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in
+            {{ $value | humanizeDuration }}
+
+      - alert: JobFailed
+        # restic-check has its own rule above.
+        expr: kube_job_status_failed{job_name!~"restic-check-.*"} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed"
+
+      - alert: PVCPending
+        expr: kube_persistentvolumeclaim_status_phase{phase="Pending"} == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is not bound
+          description: Nothing can mount it, so whatever needs it stays stuck.
+
+      - alert: PodRestarting
+        expr: increase(kube_pod_container_status_restarts_total[1h]) > 3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $labels.namespace }}/{{ $labels.pod }} restarted
+            {{ $value | humanize }} times in the last hour
+
   # Each ReplicationSource syncs once a day at its own hour, so "stale" means no
   # completed sync inside 25h. The `min_over_time(up)` guard keeps the rule quiet
   # until a full window of scrape history exists.
