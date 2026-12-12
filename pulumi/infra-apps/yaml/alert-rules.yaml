@@ -122,7 +122,11 @@ groups:
           description: Nothing can mount it, so whatever needs it stays stuck.
 
       - alert: PodRestarting
-        expr: increase(kube_pod_container_status_restarts_total[1h]) > 3
+        # restarts_total is an absolute count, so increase() extrapolates the lifetime
+        # value unless the window holds a full hour of samples (55 of 60, 5% slack).
+        expr: >-
+          increase(kube_pod_container_status_restarts_total[1h]) > 3
+          and count_over_time(kube_pod_container_status_restarts_total[1h]) >= 55
         for: 10m
         labels:
           severity: warning
