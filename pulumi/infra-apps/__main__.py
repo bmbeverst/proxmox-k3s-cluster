@@ -1103,6 +1103,7 @@ vmsingle = k8s.helm.v3.Release(
                                             "|kube_job_status_failed"
                                             "|kube_persistentvolumeclaim_status_phase"
                                             "|kube_pod_container_status_restarts_total"
+                                            "|kube_daemonset_status_number_unavailable"
                                         ),
                                     },
                                 ],

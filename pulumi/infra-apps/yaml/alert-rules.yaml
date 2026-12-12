@@ -131,6 +131,22 @@ groups:
             {{ $labels.namespace }}/{{ $labels.pod }} restarted
             {{ $value | humanize }} times in the last hour
 
+      # Cheap stand-in for LINSTOR resource health: a node without a satellite has
+      # lost its replicas, while the volume keeps serving from the surviving copy.
+      # 15m tolerates the DaemonSet being recreated during a SUC/kured reboot.
+      - alert: LinstorSatelliteUnavailable
+        expr: >-
+          kube_daemonset_status_number_unavailable{
+            namespace="piraeus-datastore",daemonset=~"linstor-satellite.*"
+          } > 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            LINSTOR satellite {{ $labels.daemonset }} has {{ $value }} unavailable pod
+          description: Replicas on that node are unusable until the satellite returns.
+
   # Each ReplicationSource syncs once a day at its own hour, so "stale" means no
   # completed sync inside 25h. The `min_over_time(up)` guard keeps the rule quiet
   # until a full window of scrape history exists.
