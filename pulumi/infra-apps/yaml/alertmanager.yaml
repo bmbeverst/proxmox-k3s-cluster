@@ -20,4 +20,5 @@ receivers:
     webhook_configs:
       # ClusterIP of the HA Service; no LAN round trip, no hairpin.
       - url: http://home-assistant.home-assistant.svc.cluster.local/api/webhook/k3s-cluster-alerts
-        send_resolved: true
+        # Firing only: a resolved push is noise you have to read to dismiss.
+        send_resolved: false
