@@ -1203,6 +1203,13 @@ vmsingle = k8s.helm.v3.Release(
                                         "action": "keep",
                                         "regex": "controller",
                                     },
+                                    # The controller pod exposes the health port too; only
+                                    # 9402 serves /metrics (9403 answers 404).
+                                    {
+                                        "source_labels": ["__address__"],
+                                        "action": "keep",
+                                        "regex": ":9402$",
+                                    },
                                     {
                                         "action": "labelmap",
                                         "regex": "__meta_kubernetes_service_label_(.+)",
