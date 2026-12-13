@@ -141,7 +141,9 @@ def register(namespace):
                 ),
                 spec=k8s.core.v1.PodSpecArgs(
                     priority_class_name="app-medium",
-                    termination_grace_period_seconds=30,
+                    # The preStop save+stop must finish: at 30s the kubelet SIGKILLs the
+                    # server mid-save, which is how a world gets truncated.
+                    termination_grace_period_seconds=120,
                     # 60s toleration: fast node-loss recovery.
                     tolerations=[
                         k8s.core.v1.TolerationArgs(
