@@ -7,6 +7,7 @@
 #   node_zfs_*, node_filesystem_*, up{job="omv"} -> omv (node_exporter on the NAS)
 #   volsync_*                  -> volsync
 #   vints_standin_*            -> vints-standin
+#   up{job="immich-metrics"}   -> immich-metrics (API 8081 + worker 8082)
 groups:
   - name: cluster
     rules:
@@ -257,3 +258,30 @@ groups:
           severity: warning
         annotations:
           summary: The stand-in dropped packets bound for the game server
+
+  # Immich: the API scales to zero, so only the worker's target is expected to
+  # exist continuously. Queue and job-failure rules need metric names from a
+  # live /metrics (IMMICH_TELEMETRY_INCLUDE=io,job); add them after the first
+  # deploy instead of guessing here.
+  - name: immich
+    rules:
+      - alert: ImmichMetricsAbsent
+        expr: absent(up{job="immich-metrics"})
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: Immich metrics are not being scraped
+          description: >-
+            Job and queue health cannot be judged while the worker is
+            unobserved.
+
+      - alert: ImmichWorkerDown
+        expr: up{job="immich-metrics", container="immich-microservices"} == 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: The Immich worker is not scrapeable
+          description: >-
+            Uploads still queue, but thumbnails, ML jobs and nightly tasks stop.

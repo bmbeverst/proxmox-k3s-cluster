@@ -1140,6 +1140,38 @@ vmsingle = k8s.helm.v3.Release(
                                     },
                                 ],
                             },
+                            # Immich: API (8081) and worker (8082) metrics. The
+                            # API pod only exists while awake; the worker is
+                            # the target that must always be scrapeable.
+                            {
+                                "job_name": "immich-metrics",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "pod",
+                                        "namespaces": {"names": ["immich"]},
+                                    }
+                                ],
+                                "relabel_configs": [
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_container_port_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "metrics",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_container_name"
+                                        ],
+                                        "target_label": "container",
+                                    },
+                                    {
+                                        "action": "labelmap",
+                                        "regex": "__meta_kubernetes_pod_label_(.+)",
+                                    },
+                                ],
+                                "honor_timestamps": False,
+                            },
                             # OMV NAS: node_exporter with its default zfs collector, so
                             # node_zfs_zpool_state and node_filesystem_* for the pools.
                             {
