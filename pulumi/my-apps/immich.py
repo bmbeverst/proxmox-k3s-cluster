@@ -625,14 +625,15 @@ def register(namespace):
                                     container_port=MICROSERVICES_METRICS_PORT,
                                 )
                             ],
-                            # No HTTP health endpoint here; the metrics port is
-                            # the only listener and it is scraped, not probed.
-                            # 3 Gi is the ingest ceiling: if the pod shows
-                            # OOMKilled during the 275 GB run, raise it to 4 Gi
-                            # before touching concurrency.
+                            # No HTTP health endpoint on the worker; the metrics
+                            # port is scraped, not probed.
+                            # 4 CPUs for the ingest (was 2, which pinned during
+                            # thumbnail + metadata work); node5 has 8 vCPUs.
+                            # 3 Gi is the memory ceiling: if the pod is OOMKilled
+                            # raise it to 4 Gi before touching concurrency.
                             resources=k8s.core.v1.ResourceRequirementsArgs(
                                 requests={"cpu": "500m", "memory": "1500Mi"},
-                                limits={"cpu": "2", "memory": "3Gi"},
+                                limits={"cpu": "4", "memory": "3Gi"},
                             ),
                             volume_mounts=[
                                 k8s.core.v1.VolumeMountArgs(
@@ -744,7 +745,9 @@ def register(namespace):
         kind="ScaledObject",
         metadata=ObjectMetaArgs(name="immich", namespace=NAMESPACE),
         spec={
-            "minReplicaCount": 0,
+            # Temporarily 1 for the ingest window: a port-forward target must
+            # exist, and the run takes hours. Back to 0 afterwards.
+            "minReplicaCount": 1,
             # One API pod is enough: KEDA only has to move between 0 and 1.
             "maxReplicaCount": 1,
             "cooldownPeriod": IMMICH_SCALEDOWN_SECONDS,
