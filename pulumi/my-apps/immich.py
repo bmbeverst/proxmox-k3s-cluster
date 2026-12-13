@@ -629,12 +629,14 @@ def register(namespace):
                             # port is scraped, not probed.
                             # 4 CPUs for the ingest (was 2, which pinned during
                             # thumbnail + metadata work); node5 has 8 vCPUs.
-                            # 5 Gi: the ingest sat at 3.3 Gi of 4 Gi and kept
-                            # climbing; 6 Gi is the next step but leaves little
-                            # room on node5 for a woken vints.
+                            # 6 Gi: the ingest walked 3.3 -> 4.2 Gi in twenty minutes
+                            # with a thumbnail backlog, so 5 Gi would have OOM-killed
+                            # it. memory.current also carries NFS page cache, so the
+                            # limit is headroom, not a target; requests stay low and
+                            # the pod is not the scheduler's problem.
                             resources=k8s.core.v1.ResourceRequirementsArgs(
                                 requests={"cpu": "500m", "memory": "1500Mi"},
-                                limits={"cpu": "4", "memory": "5Gi"},
+                                limits={"cpu": "4", "memory": "6Gi"},
                             ),
                             volume_mounts=[
                                 k8s.core.v1.VolumeMountArgs(
