@@ -83,5 +83,5 @@ backups.register(
     14,
 )
 # Postgres runs as uid 999; the mover must be able to read the data directory.
-backups.register(immich_namespace, "immich-postgres-lvm", 999, 15)
+backups.register(immich_namespace, "immich-postgres-lvm", immich.POSTGRES_UID, 15)
 backups.register_check()
