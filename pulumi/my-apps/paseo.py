@@ -517,8 +517,9 @@ def register(namespace):
         spec={
             "target": {"service": "paseo", "port": PASEO_PORT},
             "rules": [
-                # Bare VIP: match any Host.
-                {"paths": [{"value": "/"}]},
+                # Bare VIP: scoped to its own IP. A hostless "/" here would also
+                # match every other VIP routed through the shared interceptor.
+                {"hosts": [PASEO_LB_IP], "paths": [{"value": "/"}]},
                 # Hostname via Traefik.
                 {"hosts": [PASEO_HOST], "paths": [{"value": "/"}]},
             ],

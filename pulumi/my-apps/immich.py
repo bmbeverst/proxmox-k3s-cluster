@@ -481,16 +481,17 @@ def register(namespace):
                                 requests={"cpu": "500m", "memory": "1Gi"},
                                 limits={"cpu": "1", "memory": "2Gi"},
                             ),
-                            # First start runs migrations; the window is
-                            # generous on purpose.
+                            # First start runs migrations behind a Postgres
+                            # advisory lock; on HDD-backed storage that takes
+                            # minutes, and Immich says not to restart mid-way.
                             startup_probe=k8s.core.v1.ProbeArgs(
                                 http_get=k8s.core.v1.HTTPGetActionArgs(
                                     path="/api/server/ping",
                                     port=IMMICH_PORT,
                                 ),
-                                period_seconds=5,
-                                timeout_seconds=3,
-                                failure_threshold=30,
+                                period_seconds=10,
+                                timeout_seconds=5,
+                                failure_threshold=90,
                             ),
                             readiness_probe=k8s.core.v1.ProbeArgs(
                                 http_get=k8s.core.v1.HTTPGetActionArgs(
@@ -711,7 +712,12 @@ def register(namespace):
         metadata=ObjectMetaArgs(name="immich", namespace=NAMESPACE),
         spec={
             "target": {"service": "immich-server", "port": IMMICH_PORT},
-            "rules": [{"paths": [{"value": "/"}]}],
+            # The VIP is an IP, so the route has to be host-scoped: KEDA picks
+            # the first matching route across all apps behind one interceptor,
+            # and paseo also claims a hostless "/".
+            "rules": [
+                {"hosts": [IMMICH_LB_IP], "paths": [{"value": "/"}]},
+            ],
             "scalingMetric": {"concurrency": {"targetValue": 10}},
             # No request deadline: uploads and video downloads run long.
             "timeouts": {
