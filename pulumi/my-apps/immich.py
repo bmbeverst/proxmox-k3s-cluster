@@ -124,6 +124,10 @@ def _db_env():
             ),
         ),
         k8s.core.v1.EnvVarArgs(name="REDIS_HOSTNAME", value="immich-valkey"),
+        # v3.4.2's Prometheus exporter binds the `::` default (IPv6-only), so
+        # scrapes against the pod's IPv4 address fail; 0.0.0.0 covers both the
+        # API and the metrics listeners.
+        k8s.core.v1.EnvVarArgs(name="IMMICH_HOST", value="0.0.0.0"),
         k8s.core.v1.EnvVarArgs(
             name="IMMICH_CONFIG_FILE", value=f"{CONFIG_DIR}/immich-config.json"
         ),
