@@ -9,9 +9,10 @@ modules and are registered here (so Pulumi constructs every resource from the
 - `paseo.py`        -> `paseo.register(paseo_namespace)`
 - `spoolman.py`     -> `spoolman.register(spoolman_namespace)`
 - `homeassistant.py` -> `homeassistant.register(home_assistant_namespace)`
+- `immich.py`       -> `immich.register(immich_namespace)`
 
 Each app lives in its own Namespace for isolation: `ghost`, `vintagestory`,
-`paseo`, `spoolman` and `home-assistant`.
+`paseo`, `spoolman`, `home-assistant` and `immich`.
 
 my-apps does not need to wait on the infrastructure stacks (infra-bootstrap,
 infra-apps) inside this program anymore: that ordering is expressed declaratively
@@ -26,6 +27,7 @@ from pulumi_kubernetes.meta.v1 import ObjectMetaArgs
 import backups
 import ghost
 import homeassistant
+import immich
 import paseo
 import spoolman
 import vintagestory
@@ -51,6 +53,10 @@ home_assistant_namespace = k8s.core.v1.Namespace(
     "home-assistant",
     metadata=ObjectMetaArgs(name=homeassistant.NAMESPACE),
 )
+immich_namespace = k8s.core.v1.Namespace(
+    "immich",
+    metadata=ObjectMetaArgs(name=immich.NAMESPACE),
+)
 # Owned by infra-apps (VictoriaMetrics chart), so reference it instead of creating it.
 monitoring_namespace = k8s.core.v1.Namespace.get("monitoring", "monitoring")
 
@@ -59,7 +65,7 @@ vintagestory.register(vints_namespace)
 paseo.register(paseo_namespace)
 spoolman.register(spoolman_namespace)
 homeassistant.register(home_assistant_namespace)
-
+immich.register(immich_namespace)
 # Daily restic snapshots, one hour apart (07:00-14:00 UTC = 03:00-10:00 ET);
 # uid must be able to read each volume.
 backups.register(vints_namespace, "vints-data-lvm", 1001, 7)
@@ -76,4 +82,6 @@ backups.register(
     1000,
     14,
 )
+# Postgres runs as uid 999; the mover must be able to read the data directory.
+backups.register(immich_namespace, "immich-postgres-lvm", 999, 15)
 backups.register_check()

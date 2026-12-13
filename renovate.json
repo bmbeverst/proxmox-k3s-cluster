@@ -31,10 +31,23 @@
         "mcr.microsoft.com/dotnet/runtime",
         "ghost",
         "homeassistant/home-assistant",
-        "eclipse-mosquitto"
+        "eclipse-mosquitto",
+        "ghcr.io/immich-app/immich-server",
+        "ghcr.io/immich-app/immich-machine-learning",
+        "ghcr.io/immich-app/immich-cli"
       ],
       "groupName": "non-critical cluster deps",
       "groupSlug": "non-critical-cluster-deps"
+    },
+    {
+      "description": "Immich Postgres/VectorChord: extension bumps can require a manual reindex, so never automerge and keep it out of the group",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchDepNames": [
+        "ghcr.io/immich-app/postgres"
+      ],
+      "automerge": false
     },
     {
       "description": "Group non-critical helm chart bumps into one block",

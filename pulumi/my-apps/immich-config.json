@@ -1,0 +1,28 @@
+{
+  "backup": { "database": { "cronExpression": "0 2 * * *", "enabled": true, "keepLastAmount": 7 } },
+  "ffmpeg": { "transcode": "required", "threads": 2 },
+  "job": {
+    "faceDetection": { "concurrency": 2 },
+    "library": { "concurrency": 4 },
+    "metadataExtraction": { "concurrency": 4 },
+    "smartSearch": { "concurrency": 2 },
+    "thumbnailGeneration": { "concurrency": 3 },
+    "videoConversion": { "concurrency": 1 }
+  },
+  "library": { "scan": { "enabled": false }, "watch": { "enabled": false } },
+  "machineLearning": {
+    "urls": ["http://10.10.1.133:3003"],
+    "clip": { "enabled": true, "modelName": "ViT-B-32__openai" },
+    "facialRecognition": { "enabled": true, "modelName": "buffalo_l" },
+    "ocr": { "enabled": false }
+  },
+  "newVersionCheck": { "enabled": false },
+  "nightlyTasks": { "startTime": "03:00" },
+  "server": { "externalDomain": "http://10.10.1.66:2283" },
+  "storageTemplate": {
+    "enabled": true,
+    "hashVerificationEnabled": true,
+    "template": "{{y}}/{{MM}}/{{filename}}"
+  },
+  "trash": { "enabled": true, "days": 30 }
+}
