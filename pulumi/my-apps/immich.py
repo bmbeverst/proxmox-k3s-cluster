@@ -629,11 +629,11 @@ def register(namespace):
                             # port is scraped, not probed.
                             # 4 CPUs for the ingest (was 2, which pinned during
                             # thumbnail + metadata work); node5 has 8 vCPUs.
-                            # 3 Gi is the memory ceiling: if the pod is OOMKilled
-                            # raise it to 4 Gi before touching concurrency.
+                            # 4 Gi: the ingest peaked at ~2.5 Gi of the old 3 Gi,
+                            # and an OOMKill would break a running upload.
                             resources=k8s.core.v1.ResourceRequirementsArgs(
                                 requests={"cpu": "500m", "memory": "1500Mi"},
-                                limits={"cpu": "4", "memory": "3Gi"},
+                                limits={"cpu": "4", "memory": "4Gi"},
                             ),
                             volume_mounts=[
                                 k8s.core.v1.VolumeMountArgs(
