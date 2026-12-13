@@ -7,7 +7,8 @@ still demuxes one flow per player.
 
 This listener is reachable from the internet, so every resource a client can make is
 capped, and a client only counts toward a wake once it has behaved like a client
-rather than a port scan.
+rather than a port scan: a UDP burst, a protobuf handshake, or a connection that is
+still open after WAKE_HOLD_SECONDS.
 """
 
 import asyncio
@@ -39,6 +40,10 @@ MAX_TCP_SESSIONS = _env_int("MAX_TCP_SESSIONS", 64)
 MAX_TCP_SESSIONS_PER_CLIENT = _env_int("MAX_TCP_SESSIONS_PER_CLIENT", 4)
 # A scan sends one packet and leaves; a real client sends a burst and speaks first.
 WAKE_MIN_PACKETS = max(1, _env_int("WAKE_MIN_PACKETS", 3))
+# Scanners also speak and hang up, so plain speech is not enough: a client that sends
+# no protobuf handshake must stay connected this long before it counts. A real
+# player sits through the cold start, so the wait costs them nothing.
+WAKE_HOLD_SECONDS = max(0, _env_int("WAKE_HOLD_SECONDS", 5))
 # A real client speaks within milliseconds; this bounds how long a silent connection
 # can hold one of the session slots.
 TCP_CLIENT_HELLO_SECONDS = _env_int("TCP_CLIENT_HELLO_SECONDS", 5)
@@ -52,9 +57,11 @@ log = logging.getLogger("standin")
 # Plain ints: one event loop, and KEDA wants whole numbers.
 # packets: everything clients sent (tcp counts connections, not packets).
 # wake_events: only clients that got past the scan filter.
+# abandoned: clients that woke the server and then hung up before it answered.
 packets = {"udp": 0, "tcp": 0}
 wake_events = {"udp": 0, "tcp": 0}
 forward_errors = {"udp": 0, "tcp": 0}
+abandoned = {"udp": 0, "tcp": 0}
 rejected = {"udp": 0, "tcp": 0}
 
 # Live slots, one table per protocol, so caps have a single owner.
@@ -232,17 +239,33 @@ async def _read_client_hello(reader):
     return data or None
 
 
-async def _connect_upstream(client, reader, writer):
-    """Keep retrying while the server cold-starts, so the client never sees a drop."""
+def _looks_like_client(data):
+    """A VS client opens with a protobuf NetworkPacket, so field 1 (0x08) comes first.
+
+    Scanners open with TLS (0x16), HTTP (a letter) or a Minecraft length varint, so a
+    mismatch costs only the hold wait, never a dropped player.
+    """
+    return len(data) >= 4 and data[0] == 0x08
+
+
+async def _connect_upstream(client, reader, writer, on_wait=None):
+    """Keep retrying while the server cold-starts, so the client never sees a drop.
+
+    Returns (upstream, None) on success and (None, "left" | "deadline") when it gives
+    up, because a client leaving is the client's business, not a forward failure.
+    """
     deadline = time.monotonic() + TCP_CONNECT_DEADLINE_SECONDS
     while True:
         if writer.is_closing() or reader.at_eof():
             log.info("client %s left while waiting for the server", client)
-            return None
+            return None, "left"
+        if on_wait is not None:
+            on_wait()
         try:
-            return await asyncio.wait_for(
+            upstream = await asyncio.wait_for(
                 asyncio.open_connection(*target), TCP_CONNECT_ATTEMPT_SECONDS
             )
+            return upstream, None
         except (OSError, asyncio.TimeoutError) as exc:
             if time.monotonic() >= deadline:
                 log.info(
@@ -251,7 +274,7 @@ async def _connect_upstream(client, reader, writer):
                     TCP_CONNECT_DEADLINE_SECONDS,
                     exc,
                 )
-                return None
+                return None, "deadline"
             await asyncio.sleep(1)
 
 
@@ -270,7 +293,7 @@ async def _pipe(src, dst):
 
 
 async def handle_tcp(reader, writer):
-    """Count the connection, then wait for the client to speak before calling it a wake."""
+    """Count the connection once it behaves like a client, then forward it."""
     client = writer.get_extra_info("peername")
     ip = client[0] if client else "unknown"
     packets["tcp"] += 1
@@ -284,13 +307,38 @@ async def handle_tcp(reader, writer):
         if first is None:
             # Silence is a scan or an abandoned click: hold no server awake for it.
             return
-        wake_events["tcp"] += 1
+        started = time.monotonic()
+        counted = _looks_like_client(first)
+        if counted:
+            wake_events["tcp"] += 1
+            log.info("client %s sent a handshake: counting a wake", client)
+
+        def on_wait():
+            # A scanner speaks once and hangs up, so only a client still here after
+            # the hold counts. The handshake path above never reaches this.
+            nonlocal counted
+            if not counted and time.monotonic() - started >= WAKE_HOLD_SECONDS:
+                counted = True
+                wake_events["tcp"] += 1
+                log.info("client %s stayed: counting a wake", client)
+
         if target is None:
+            # Nothing to forward to, so the handshake test cannot run; count the
+            # speech anyway, because the wake is what brings the target back.
+            if not counted:
+                counted = True
+                wake_events["tcp"] += 1
             forward_errors["tcp"] += 1
             return
-        upstream = await _connect_upstream(client, reader, writer)
+        upstream, reason = await _connect_upstream(client, reader, writer, on_wait)
         if upstream is None:
-            forward_errors["tcp"] += 1
+            if reason == "left":
+                # Only a counted client held the server awake; a scan that speaks and
+                # hangs up never woke anything, so it is not an abandoned wake.
+                if counted:
+                    abandoned["tcp"] += 1
+            else:
+                forward_errors["tcp"] += 1
             return
         upstream_reader, upstream_writer = upstream
         upstream_writer.write(first)
@@ -320,11 +368,17 @@ def _render_metrics():
     for proto, value in wake_events.items():
         lines.append(f'vints_standin_wake_events_total{{proto="{proto}"}} {value}')
     lines += [
-        "# HELP vints_standin_forward_errors_total Packets that never reached the server.",
+        "# HELP vints_standin_forward_errors_total Packets the stand-in could not deliver.",
         "# TYPE vints_standin_forward_errors_total counter",
     ]
     for proto, value in forward_errors.items():
         lines.append(f'vints_standin_forward_errors_total{{proto="{proto}"}} {value}')
+    lines += [
+        "# HELP vints_standin_abandoned_total Clients that woke the server and left.",
+        "# TYPE vints_standin_abandoned_total counter",
+    ]
+    for proto, value in abandoned.items():
+        lines.append(f'vints_standin_abandoned_total{{proto="{proto}"}} {value}')
     lines += [
         "# HELP vints_standin_rejected_total Clients refused because a cap was hit.",
         "# TYPE vints_standin_rejected_total counter",

@@ -91,8 +91,10 @@ smoke:standin:
         podman exec smoke-standin python -c \
           "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(5);s.sendto(b'$1',('127.0.0.1',42420));print(s.recvfrom(65535)[0].decode())"
       }
-      # The fake server listens on 14242, not on the real service name.
-      podman run -d --name smoke-standin -e VINTS_TARGET=127.0.0.1:14242 "$IMG" \
+      # The fake server listens on 14242, not on the real service name. A short hold
+      # keeps the smoke quick; the shipped default is 5s.
+      podman run -d --name smoke-standin -e VINTS_TARGET=127.0.0.1:14242 \
+        -e WAKE_HOLD_SECONDS=2 "$IMG" \
         || die "could not start the stand-in container"
       podman cp pulumi/my-apps/containers/standin/fake-vints.py smoke-standin:/tmp/fake-vints.py
       sleep 1
@@ -157,7 +159,26 @@ smoke:standin:
       want 'vints_standin_packets_total{proto="udp"} 5' "the asleep-server datagram was not counted"
       echo "asleep-server wake count OK"
 
-      # 8) SIGTERM shuts down promptly instead of waiting out the grace period
+      # 8) a scanner that speaks and hangs up is not a wake (real case:
+      #    35.203.x/71.6.146.x probing the public port)
+      podman exec smoke-standin python -c \
+        'import socket;s=socket.create_connection(("127.0.0.1",42420),5);s.sendall(bytes([0x16,3,1,0,53,1,0,0,49,3,3,0,0,0,0]));s.close()'
+      sleep 2
+      want 'vints_standin_packets_total{proto="tcp"} 3' "the scanner connection was not counted"
+      want 'vints_standin_wake_events_total{proto="tcp"} 1' "a scanner that hung up counted as a wake"
+      want 'vints_standin_abandoned_total{proto="tcp"} 0' "a scanner was counted as an abandoned wake"
+      echo "scanner filter OK"
+
+      # 9) a protobuf handshake (0x08 = NetworkPacket field 1) counts at once,
+      #    inside the hold window, so a real client never waits for the wake
+      ( podman exec smoke-standin python -c \
+        'import socket;s=socket.create_connection(("127.0.0.1",42420),5);s.sendall(bytes([8,1,16,2,24,1,32,0,42,4,0,1,2,3]));s.settimeout(15);s.recv(1)' \
+        >/dev/null 2>&1 ) &
+      sleep 1
+      want 'vints_standin_wake_events_total{proto="tcp"} 2' "a handshake did not count before the hold expired"
+      echo "handshake fast path OK"
+
+      # 10) SIGTERM shuts down promptly instead of waiting out the grace period
       start=$(date +%s)
       podman stop --time 20 smoke-standin >/dev/null 2>&1 || die "the container did not stop"
       took=$(( $(date +%s) - start ))
