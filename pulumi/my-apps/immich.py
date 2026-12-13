@@ -629,11 +629,12 @@ def register(namespace):
                             # port is scraped, not probed.
                             # 4 CPUs for the ingest (was 2, which pinned during
                             # thumbnail + metadata work); node5 has 8 vCPUs.
-                            # 4 Gi: the ingest peaked at ~2.5 Gi of the old 3 Gi,
-                            # and an OOMKill would break a running upload.
+                            # 5 Gi: the ingest sat at 3.3 Gi of 4 Gi and kept
+                            # climbing; 6 Gi is the next step but leaves little
+                            # room on node5 for a woken vints.
                             resources=k8s.core.v1.ResourceRequirementsArgs(
                                 requests={"cpu": "500m", "memory": "1500Mi"},
-                                limits={"cpu": "4", "memory": "4Gi"},
+                                limits={"cpu": "4", "memory": "5Gi"},
                             ),
                             volume_mounts=[
                                 k8s.core.v1.VolumeMountArgs(
