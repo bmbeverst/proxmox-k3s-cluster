@@ -152,16 +152,13 @@ def register(namespace):
     )
 
     # HTTP-only deployment: without this the web UI upgrades every request to
-    # https and the VIP stops working.
+    # https and the VIP stops working. CSP itself is switched off — the default
+    # directives block the inline SvelteKit bootstrap script (the UI hangs on
+    # its spinner), and there is no HTTPS origin here to protect.
     immich_helmet = k8s.core.v1.ConfigMap(
         "immich-helmet",
         metadata=ObjectMetaArgs(name="immich-helmet", namespace=NAMESPACE),
-        data={
-            "helmet.json": (
-                '{"contentSecurityPolicy":'
-                '{"directives":{"upgrade-insecure-requests":null}}}'
-            )
-        },
+        data={"helmet.json": '{"contentSecurityPolicy": false}'},
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
