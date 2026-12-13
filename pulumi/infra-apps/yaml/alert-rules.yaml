@@ -253,11 +253,28 @@ groups:
           description: The game port is unowned, so players cannot wake the server.
 
       - alert: VintsForwardErrors
-        expr: increase(vints_standin_forward_errors_total[10m]) > 0
+        # Only real failures now: no resolvable target, or the server never became
+        # ready inside the 150s deadline. A client that gave up waiting is counted
+        # separately (abandoned), so scanners no longer reach this rule.
+        expr: increase(vints_standin_forward_errors_total[15m]) > 0
+        for: 5m
         labels:
           severity: warning
         annotations:
-          summary: The stand-in dropped packets bound for the game server
+          summary: The stand-in could not deliver to the game server
+          description: >-
+            Either the server address did not resolve or the server never became
+            ready, so a waiting client was dropped.
+
+      - alert: VintsWakeAbandoned
+        # One player giving up happens; a run of them means the cold start is slower
+        # than a client's patience (node load, image pull, world load).
+        expr: increase(vints_standin_abandoned_total[15m]) > 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Clients are giving up on the waking game server
 
   # Immich: the API scales to zero, so only the worker's target is expected to
   # exist continuously. Queue and job-failure rules need metric names from a
