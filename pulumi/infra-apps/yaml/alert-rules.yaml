@@ -277,9 +277,9 @@ groups:
           summary: Clients are giving up on the waking game server
 
   # Immich: the API scales to zero, so only the worker's target is expected to
-  # exist continuously. Queue and job-failure rules need metric names from a
-  # live /metrics (IMMICH_TELEMETRY_INCLUDE=io,job); add them after the first
-  # deploy instead of guessing here.
+  # exist continuously. Metric names below are from a live /metrics
+  # (IMMICH_TELEMETRY_INCLUDE=io,job exports immich_jobs_<job>_<outcome>_total
+  # and immich_queues_<queue>_active; there is no waiting gauge to alert on).
   - name: immich
     rules:
       - alert: ImmichMetricsAbsent
@@ -302,3 +302,22 @@ groups:
           summary: The Immich worker is not scrapeable
           description: >-
             Uploads still queue, but thumbnails, ML jobs and nightly tasks stop.
+
+      - alert: ImmichJobFailures
+        # Smart search and face detection only fail when the desktop GPU on :3003
+        # is unreachable (EPIPE), one failure per asset. Offset form because
+        # increase() reports a counter's absolute value after a worker restart.
+        expr: >-
+          (immich_jobs_smart_search_failed_total
+          - immich_jobs_smart_search_failed_total offset 30m) > 5
+          or (immich_jobs_asset_detect_faces_failed_total
+          - immich_jobs_asset_detect_faces_failed_total offset 30m) > 5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Immich ML jobs are failing
+          description: >-
+            A run of failures means the ML server is down, not that one asset was
+            odd. Failed jobs are never retried; the backlog is cleared with
+            Administration -> Jobs -> Missing.
