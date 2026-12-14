@@ -13,7 +13,7 @@ integratedmodmanager: 1.1.4
 configlib: 1.13.2
 # Draconis and its two required libraries.
 draconis: 1.6.1
-jaunt: 3.3.1
+jaunt: 3.4.0
 attributerenderinglibrary: 3.2.0
 # Yang's Transport Tycoon and its two required libraries.
 yangtransport: 1.0.5
