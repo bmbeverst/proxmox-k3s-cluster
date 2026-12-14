@@ -13,7 +13,7 @@ ghost_image_tag: 6.69.0-alpine
 vints_server_image_tag: 1.2.2
 
 # renovate: datasource=docker depName=registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/vints-standin
-vints_standin_image_tag: 1.0.1
+vints_standin_image_tag: 1.0.6
 
 # renovate: datasource=docker depName=registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/paseo
 paseo_image_tag: 0.2.1
