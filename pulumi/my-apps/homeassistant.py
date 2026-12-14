@@ -123,8 +123,6 @@ def register(namespace):
             template=k8s.core.v1.PodTemplateSpecArgs(
                 metadata=ObjectMetaArgs(
                     labels={"app": "mosquitto"},
-                    # Placeholder so the nested ignore below can resolve.
-                    annotations={"reloader.stakater.com/last-reloaded-from": "unset"},
                 ),
                 spec=k8s.core.v1.PodSpecArgs(
                     priority_class_name="app-high",
@@ -250,9 +248,6 @@ def register(namespace):
                 mosquitto_config,
                 mosquitto_passwd,
                 mosquitto_tls,
-            ],
-            ignore_changes=[
-                'spec.template.metadata.annotations["reloader.stakater.com/last-reloaded-from"]',
             ],
         ),
     )

@@ -248,8 +248,6 @@ def register(namespace):
             template=k8s.core.v1.PodTemplateSpecArgs(
                 metadata=ObjectMetaArgs(
                     labels={"app": "paseo"},
-                    # Placeholder so the nested ignore below can resolve
-                    annotations={"reloader.stakater.com/last-reloaded-from": "unset"},
                 ),
                 spec=k8s.core.v1.PodSpecArgs(
                     priority_class_name="app-medium",
@@ -465,7 +463,6 @@ def register(namespace):
             ignore_changes=[
                 # KEDA owns the replica count now (scale to zero).
                 "spec.replicas",
-                'spec.template.metadata.annotations["reloader.stakater.com/last-reloaded-from"]',
             ],
         ),
     )
