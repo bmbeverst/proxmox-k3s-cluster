@@ -102,8 +102,6 @@ WORKER_ONLY = k8s.core.v1.AffinityArgs(
     ),
 )
 
-_helm_placeholder = {"reloader.stakater.com/last-reloaded-from": "unset"}
-
 
 def _db_env():
     """Env shared by the API and the workers.
@@ -429,8 +427,6 @@ def register(namespace):
             template=k8s.core.v1.PodTemplateSpecArgs(
                 metadata=ObjectMetaArgs(
                     labels={"app": "immich-server"},
-                    # Placeholder so the nested ignore below can resolve.
-                    annotations=_helm_placeholder,
                 ),
                 spec=k8s.core.v1.PodSpecArgs(
                     priority_class_name="app-medium",
@@ -570,7 +566,6 @@ def register(namespace):
             ignore_changes=[
                 # KEDA owns the replica count (scale to zero).
                 "spec.replicas",
-                'spec.template.metadata.annotations["reloader.stakater.com/last-reloaded-from"]',
             ],
         ),
     )
@@ -592,7 +587,6 @@ def register(namespace):
             template=k8s.core.v1.PodTemplateSpecArgs(
                 metadata=ObjectMetaArgs(
                     labels={"app": "immich-microservices"},
-                    annotations=_helm_placeholder,
                 ),
                 spec=k8s.core.v1.PodSpecArgs(
                     priority_class_name="app-medium",
@@ -679,9 +673,6 @@ def register(namespace):
                 immich_config,
                 immich_postgres_service,
                 immich_valkey_service,
-            ],
-            ignore_changes=[
-                'spec.template.metadata.annotations["reloader.stakater.com/last-reloaded-from"]',
             ],
         ),
     )
