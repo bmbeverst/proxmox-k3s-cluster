@@ -46,7 +46,6 @@ build:standin:
       changes:
         - pulumi/my-apps/containers/standin/**
         - .gitlab/ci/vints-standin.yml
-        - pulumi/versions.yaml
     - when: never
 
 container_scanning:standin:
