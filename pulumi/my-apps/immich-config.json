@@ -1,6 +1,10 @@
 {
   "backup": { "database": { "cronExpression": "0 2 * * *", "enabled": true, "keepLastAmount": 7 } },
-  "ffmpeg": { "transcode": "required", "threads": 2 },
+  "ffmpeg": {
+    "transcode": "disabled",
+    "threads": 2,
+    "acceptedContainers": ["mp4", "mov", "ogg", "webm"]
+  },
   "job": {
     "faceDetection": { "concurrency": 2 },
     "library": { "concurrency": 4 },
@@ -16,7 +20,7 @@
     "facialRecognition": { "enabled": true, "modelName": "buffalo_l" },
     "ocr": { "enabled": false }
   },
-  "newVersionCheck": { "enabled": false },
+  "newVersionCheck": { "enabled": true },
   "nightlyTasks": { "startTime": "03:00" },
   "server": { "externalDomain": "http://10.10.1.66:2283" },
   "storageTemplate": {
