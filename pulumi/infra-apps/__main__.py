@@ -1100,6 +1100,7 @@ vmsingle = k8s.helm.v3.Release(
                                             "|kube_node_status_condition"
                                             "|kube_pod_container_status_waiting_reason"
                                             "|kube_deployment_status_replicas_unavailable"
+                                            "|kube_deployment_spec_replicas"
                                             "|kube_job_status_failed"
                                             "|kube_persistentvolumeclaim_status_phase"
                                             "|kube_pod_container_status_restarts_total"

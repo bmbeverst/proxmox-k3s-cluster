@@ -32,7 +32,11 @@ groups:
           summary: "{{ $labels.namespace }}/{{ $labels.pod }} is crash-looping"
 
       - alert: DeploymentReplicasUnavailable
-        expr: kube_deployment_status_replicas_unavailable > 0
+        # A deployment scaled to zero on purpose (KEDA owns immich-server and
+        # vints) also reports unavailable replicas, so require it to want some.
+        expr: >-
+          kube_deployment_status_replicas_unavailable > 0
+          and on(namespace, deployment) kube_deployment_spec_replicas > 0
         for: 15m
         labels:
           severity: warning
@@ -113,7 +117,15 @@ groups:
           summary: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed"
 
       - alert: PVCPending
-        expr: kube_persistentvolumeclaim_status_phase{phase="Pending"} == 1
+        # VolSync creates two PVCs per source that are not workload volumes: the
+        # point-in-time mover `volsync-<rs>-src` (on `linstor-r2-scratch`, which is
+        # WaitForFirstConsumer, so it sits Pending until a mover mounts it) and the
+        # restic cache `volsync-src-<rs>-cache`. Both are Pending by design; only
+        # the app's own volumes matter here.
+        expr: >-
+          kube_persistentvolumeclaim_status_phase{
+            phase="Pending",persistentvolumeclaim!~"volsync-.*"
+          } == 1
         for: 15m
         labels:
           severity: warning
