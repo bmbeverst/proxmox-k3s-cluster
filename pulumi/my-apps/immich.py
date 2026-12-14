@@ -479,8 +479,10 @@ def register(namespace):
                                 limits={"cpu": "1", "memory": "2Gi"},
                             ),
                             # First start runs migrations behind a Postgres
-                            # advisory lock; on HDD-backed storage that takes
-                            # minutes, and Immich says not to restart mid-way.
+                            # advisory lock; on HDD-backed storage that is ~18 min
+                            # and Immich says not to restart mid-way. 15 min timed
+                            # the probe out and the pod restart-looped, so 30 min
+                            # (180 x 10s) clears the migration with margin.
                             startup_probe=k8s.core.v1.ProbeArgs(
                                 http_get=k8s.core.v1.HTTPGetActionArgs(
                                     path="/api/server/ping",
@@ -488,7 +490,7 @@ def register(namespace):
                                 ),
                                 period_seconds=10,
                                 timeout_seconds=5,
-                                failure_threshold=90,
+                                failure_threshold=180,
                             ),
                             readiness_probe=k8s.core.v1.ProbeArgs(
                                 http_get=k8s.core.v1.HTTPGetActionArgs(
