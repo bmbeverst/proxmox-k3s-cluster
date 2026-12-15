@@ -36,6 +36,9 @@ cfddns_image_tag: 1.17.1
 # renovate: datasource=docker depName=ghcr.io/immich-app/immich-server
 immich_image_tag: v3.4.2
 
+# renovate: datasource=docker depName=ghcr.io/immich-app/immich-machine-learning
+immich_ml_image_tag: v3.4.2
+
 # renovate: datasource=docker depName=ghcr.io/immich-app/postgres
 immich_postgres_image_tag: 14-vectorchord0.4.3-pgvectors0.2.0
 

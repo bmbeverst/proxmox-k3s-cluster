@@ -7,7 +7,8 @@
   infra-apps-managed database.
 - API/web scales to zero through the KEDA HTTP add-on (paseo pattern); workers
   stay at one replica because they drain the job queues.
-- ML runs on the desktop GPU, set in `immich-config.json` — no ML pod here.
+- ML: the desktop GPU is first in `immich-config.json`, with a CPU-only pod in
+  this namespace as the failover (Immich retries the next URL when one fails).
 - Pods run as uid 1000 so the export keeps `root_squash` (no anon mapping).
 """
 
@@ -32,6 +33,10 @@ json.loads(_config_text)
 IMMICH_IMAGE = f"ghcr.io/immich-app/immich-server:{_versions['immich_image_tag']}"
 POSTGRES_IMAGE = f"ghcr.io/immich-app/postgres:{_versions['immich_postgres_image_tag']}"
 VALKEY_IMAGE = f"docker.io/valkey/valkey:{_versions['valkey_image_tag']}"
+# CPU-only tag: no suffix. The accelerated tags (-cuda/-openvino/...) pick a device.
+ML_IMAGE = (
+    f"ghcr.io/immich-app/immich-machine-learning:{_versions['immich_ml_image_tag']}"
+)
 
 NAMESPACE = "immich"
 
@@ -39,6 +44,7 @@ IMMICH_PORT = 2283
 API_METRICS_PORT = 8081
 MICROSERVICES_METRICS_PORT = 8082
 VALKEY_PORT = 6379
+ML_PORT = 3003
 
 # kube-vip LB VIP: fronts the KEDA interceptor, not immich itself.
 IMMICH_LB_IP = "10.10.1.66"
@@ -74,6 +80,7 @@ NFS_MOUNT_OPTIONS = [
 MEDIA_VOLUME = "immich-media"
 MEDIA_PV = "immich-media-nfs"
 POSTGRES_VOLUME = "immich-postgres-lvm"
+ML_VOLUME = "immich-ml-cache-lvm"
 DATA_DIR = "/data"
 CONFIG_DIR = "/config"
 
@@ -83,22 +90,44 @@ IMMICH_UID = 1000
 POSTGRES_UID = 999
 
 # Every pod stays off the control-plane nodes (matches vintagestory.py).
-WORKER_ONLY = k8s.core.v1.AffinityArgs(
-    node_affinity=k8s.core.v1.NodeAffinityArgs(
-        required_during_scheduling_ignored_during_execution=(
-            k8s.core.v1.NodeSelectorArgs(
-                node_selector_terms=[
-                    k8s.core.v1.NodeSelectorTermArgs(
-                        match_expressions=[
-                            k8s.core.v1.NodeSelectorRequirementArgs(
-                                key="node-role.kubernetes.io/control-plane",
-                                operator="DoesNotExist",
-                            ),
-                        ],
+_WORKER_NODE_AFFINITY = k8s.core.v1.NodeAffinityArgs(
+    required_during_scheduling_ignored_during_execution=(
+        k8s.core.v1.NodeSelectorArgs(
+            node_selector_terms=[
+                k8s.core.v1.NodeSelectorTermArgs(
+                    match_expressions=[
+                        k8s.core.v1.NodeSelectorRequirementArgs(
+                            key="node-role.kubernetes.io/control-plane",
+                            operator="DoesNotExist",
+                        ),
+                    ],
+                ),
+            ],
+        )
+    ),
+)
+
+WORKER_ONLY = k8s.core.v1.AffinityArgs(node_affinity=_WORKER_NODE_AFFINITY)
+
+# ML inference is CPU-bound, so keep it off the node running the Immich job
+# workers (immich-microservices), which own node5's CPU during a drain. With two
+# workers this lands ML on the other one. Preferred, not required: required
+# anti-affinity is symmetric, so it would also block the workers from moving onto
+# ML's node (e.g. during a kured drain) and wedge the pipeline.
+ML_AFFINITY = k8s.core.v1.AffinityArgs(
+    node_affinity=_WORKER_NODE_AFFINITY,
+    pod_anti_affinity=k8s.core.v1.PodAntiAffinityArgs(
+        preferred_during_scheduling_ignored_during_execution=[
+            k8s.core.v1.WeightedPodAffinityTermArgs(
+                weight=100,
+                pod_affinity_term=k8s.core.v1.PodAffinityTermArgs(
+                    topology_key="kubernetes.io/hostname",
+                    label_selector=k8s.meta.v1.LabelSelectorArgs(
+                        match_labels={"app": "immich-microservices"}
                     ),
-                ],
-            )
-        ),
+                ),
+            ),
+        ],
     ),
 )
 
@@ -202,6 +231,21 @@ def register(namespace):
             storage_class_name="linstor-r2-snap",
             resources=k8s.core.v1.VolumeResourceRequirementsArgs(
                 requests={"storage": "16Gi"},
+            ),
+        ),
+        opts=pulumi.ResourceOptions(depends_on=[namespace]),
+    )
+
+    # Model weights only (CLIP + faces, ~2 GiB). Disposable, so scratch + Delete:
+    # losing it just re-downloads, and it must not be snapshotted or backed up.
+    ml_storage = k8s.core.v1.PersistentVolumeClaim(
+        ML_VOLUME,
+        metadata=ObjectMetaArgs(name=ML_VOLUME, namespace=NAMESPACE),
+        spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
+            access_modes=["ReadWriteOnce"],
+            storage_class_name="linstor-r2-scratch",
+            resources=k8s.core.v1.VolumeResourceRequirementsArgs(
+                requests={"storage": "8Gi"},
             ),
         ),
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
@@ -677,6 +721,108 @@ def register(namespace):
                 immich_valkey_service,
             ],
         ),
+    )
+
+    # CPU-only ML server: the failover for the desktop GPU (see `urls` order in
+    # immich-config.json — Immich retries the next URL when one fails, so the
+    # desktop stays primary). ML_AFFINITY keeps it off node5, which has ~1.4 CPU
+    # free; the limit is that headroom, and the first request downloads the models.
+    immich_ml = k8s.apps.v1.Deployment(
+        "immich-machine-learning",
+        metadata=ObjectMetaArgs(
+            name="immich-machine-learning",
+            namespace=NAMESPACE,
+        ),
+        spec=k8s.apps.v1.DeploymentSpecArgs(
+            replicas=1,
+            # One pod: a second would download the same models and double the CPU.
+            strategy=k8s.apps.v1.DeploymentStrategyArgs(type="Recreate"),
+            selector=k8s.meta.v1.LabelSelectorArgs(
+                match_labels={"app": "immich-machine-learning"}
+            ),
+            template=k8s.core.v1.PodTemplateSpecArgs(
+                metadata=ObjectMetaArgs(labels={"app": "immich-machine-learning"}),
+                spec=k8s.core.v1.PodSpecArgs(
+                    priority_class_name="app-low",
+                    affinity=ML_AFFINITY,
+                    # Same reason as immich-server: no injected IMMICH_*_PORT.
+                    enable_service_links=False,
+                    containers=[
+                        k8s.core.v1.ContainerArgs(
+                            name="immich-machine-learning",
+                            image=ML_IMAGE,
+                            image_pull_policy="IfNotPresent",
+                            env=[
+                                # Immich's Node client pools sockets far past the
+                                # image's 2s keep-alive, and a stale socket drops
+                                # the request (jobs are attempts: 1).
+                                {
+                                    "name": "MACHINE_LEARNING_HTTP_KEEPALIVE_TIMEOUT_S",
+                                    "value": "600",
+                                },
+                                # Default; explicit so the cache volume is obvious.
+                                {
+                                    "name": "MACHINE_LEARNING_CACHE_FOLDER",
+                                    "value": "/cache",
+                                },
+                            ],
+                            ports=[
+                                k8s.core.v1.ContainerPortArgs(
+                                    name="http", container_port=ML_PORT
+                                )
+                            ],
+                            # 1 CPU: node6's free headroom. 2 Gi: the default
+                            # models (CLIP + faces, OCR off) peak near 750 MiB,
+                            # so 1 Gi would be tight on a bulk pass.
+                            resources=k8s.core.v1.ResourceRequirementsArgs(
+                                requests={"cpu": "250m", "memory": "512Mi"},
+                                limits={"cpu": "1", "memory": "2Gi"},
+                            ),
+                            readiness_probe=k8s.core.v1.ProbeArgs(
+                                http_get=k8s.core.v1.HTTPGetActionArgs(
+                                    path="/ping", port="http"
+                                ),
+                                # First start downloads models before /ping answers.
+                                period_seconds=30,
+                                timeout_seconds=5,
+                                failure_threshold=5,
+                            ),
+                            volume_mounts=[
+                                k8s.core.v1.VolumeMountArgs(
+                                    name="cache", mount_path="/cache"
+                                )
+                            ],
+                        )
+                    ],
+                    volumes=[
+                        k8s.core.v1.VolumeArgs(
+                            name="cache",
+                            persistent_volume_claim=(
+                                k8s.core.v1.PersistentVolumeClaimVolumeSourceArgs(
+                                    claim_name=ML_VOLUME
+                                )
+                            ),
+                        ),
+                    ],
+                ),
+            ),
+        ),
+        opts=pulumi.ResourceOptions(depends_on=[namespace, ml_storage]),
+    )
+
+    # Same-namespace name the server resolves: http://immich-machine-learning:3003.
+    immich_ml_service = k8s.core.v1.Service(
+        "immich-machine-learning",
+        metadata=ObjectMetaArgs(name="immich-machine-learning", namespace=NAMESPACE),
+        spec=k8s.core.v1.ServiceSpecArgs(
+            selector={"app": "immich-machine-learning"},
+            ports=[
+                k8s.core.v1.ServicePortArgs(
+                    name="http", port=ML_PORT, target_port="http"
+                )
+            ],
+        ),
+        opts=pulumi.ResourceOptions(depends_on=[namespace, immich_ml]),
     )
 
     # ClusterIP only: the interceptor is the only thing that talks to the API.

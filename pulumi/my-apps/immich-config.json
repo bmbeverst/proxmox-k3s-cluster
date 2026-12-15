@@ -15,7 +15,10 @@
   },
   "library": { "scan": { "enabled": false }, "watch": { "enabled": false } },
   "machineLearning": {
-    "urls": ["http://10.10.1.133:3003"],
+    "urls": [
+      "http://10.10.1.133:3003",
+      "http://immich-machine-learning:3003"
+    ],
     "clip": { "enabled": true, "modelName": "ViT-B-32__openai" },
     "facialRecognition": { "enabled": true, "modelName": "buffalo_l" },
     "ocr": { "enabled": false }
