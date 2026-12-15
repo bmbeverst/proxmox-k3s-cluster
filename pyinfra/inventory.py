@@ -10,3 +10,9 @@ k3s_agents = [
     ("10.10.1.45", {}),
     ("10.10.1.46", {"proxmox_host": "pve2"}),
 ]
+
+# Hypervisors: node_exporter only, see install_node_exporter.py.
+pve_hosts = [
+    ("10.10.1.21", {"pve_name": "pve"}),
+    ("10.10.1.22", {"pve_name": "pve2"}),
+]
