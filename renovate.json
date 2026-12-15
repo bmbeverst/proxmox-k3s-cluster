@@ -8,7 +8,7 @@
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "automerge": true,
   "platformAutomerge": true,
-  "rebaseWhen": "behind-base-branch",
+  "rebaseWhen": "conflicted",
   "packageRules": [
     {
       "description": "Majors never automerge; patch and minor do",
@@ -38,6 +38,18 @@
       ],
       "groupName": "non-critical cluster deps",
       "groupSlug": "non-critical-cluster-deps"
+    },
+    {
+      "description": "Self-built images: this pipeline builds them, so there is no upstream release to soak",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchDepNames": [
+        "registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/paseo",
+        "registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/vints-server",
+        "registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/vints-standin"
+      ],
+      "minimumReleaseAge": null
     },
     {
       "description": "Immich Postgres/VectorChord: extension bumps can require a manual reindex, so never automerge and keep it out of the group",
