@@ -1185,6 +1185,13 @@ vmsingle = k8s.helm.v3.Release(
                                 "job_name": "omv",
                                 "static_configs": [{"targets": ["10.10.1.101:9100"]}],
                             },
+                            # Hypervisors: PSI, swap and disk latency; invisible before.
+                            {
+                                "job_name": "pve",
+                                "static_configs": [
+                                    {"targets": ["10.10.1.21:9100", "10.10.1.22:9100"]}
+                                ],
+                            },
                             # kubelet /metrics (not /metrics/cadvisor): PVC headroom for
                             # kubelet_volume_stats_*, which the cAdvisor path lacks.
                             {
@@ -1288,6 +1295,32 @@ vmsingle = k8s.helm.v3.Release(
                                     {
                                         "action": "labelmap",
                                         "regex": "__meta_kubernetes_service_label_(.+)",
+                                    },
+                                ],
+                            },
+                            # drbd-reactor: the only source of suspended-volume state.
+                            {
+                                "job_name": "drbd",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "pod",
+                                        "namespaces": {"names": ["piraeus-datastore"]},
+                                    }
+                                ],
+                                "relabel_configs": [
+                                    # Only the exporter container, not the satellite.
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_container_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "drbd-reactor",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_node_name"
+                                        ],
+                                        "target_label": "node",
                                     },
                                 ],
                             },
