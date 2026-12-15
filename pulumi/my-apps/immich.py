@@ -1,15 +1,10 @@
 """Immich photo library, own `immich` namespace.
 
-- Managed library on the OMV NFS export (`/immich`, NFSv4 pseudo-root path).
-- Postgres on `linstor-r2-snap`; Valkey is queue-only, so `emptyDir`. Both are
-  app-owned on purpose: Immich needs superuser plus the VectorChord extension, and
-  its image tag moves with the server version — not a candidate for a shared,
-  infra-apps-managed database.
-- API/web scales to zero through the KEDA HTTP add-on (paseo pattern); workers
-  stay at one replica because they drain the job queues.
-- ML: the desktop GPU is first in `immich-config.json`, with a CPU-only pod in
-  this namespace as the failover (Immich retries the next URL when one fails).
-- Pods run as uid 1000 so the export keeps `root_squash` (no anon mapping).
+Library on the OMV NFS export; Postgres on `linstor-r2-snap`; Valkey is queue-only
+(`emptyDir`). Postgres and Valkey are app-owned: Immich needs superuser and the
+VectorChord extension. API/web scale to zero via the KEDA HTTP add-on; workers stay
+at one replica to drain the queues. ML is the desktop GPU, with this namespace's
+CPU pod as failover. Pods run as uid 1000 to match the export's `root_squash`.
 """
 
 import json
@@ -24,8 +19,7 @@ from pulumi_kubernetes.meta.v1 import ObjectMetaArgs
 with open(os.path.join(os.path.dirname(__file__), "..", "versions.yaml")) as f:
     _versions = yaml.safe_load(f)
 
-# Read from repo; PKO applies it from git, so a config change needs no rebuild.
-# The parse is the validation: a typo fails preview instead of both pods at startup.
+# PKO applies this from git; the parse is the validation (a typo fails preview).
 with open(os.path.join(os.path.dirname(__file__), "immich-config.json")) as f:
     _config_text = f.read()
 json.loads(_config_text)
@@ -33,7 +27,7 @@ json.loads(_config_text)
 IMMICH_IMAGE = f"ghcr.io/immich-app/immich-server:{_versions['immich_image_tag']}"
 POSTGRES_IMAGE = f"ghcr.io/immich-app/postgres:{_versions['immich_postgres_image_tag']}"
 VALKEY_IMAGE = f"docker.io/valkey/valkey:{_versions['valkey_image_tag']}"
-# CPU-only tag: no suffix. The accelerated tags (-cuda/-openvino/...) pick a device.
+# No suffix = CPU. Accelerated tags: -cuda, -openvino, -rocm, -rknn, -armnn.
 ML_IMAGE = (
     f"ghcr.io/immich-app/immich-machine-learning:{_versions['immich_ml_image_tag']}"
 )
@@ -89,7 +83,7 @@ IMMICH_UID = 1000
 # Official postgres image; VolSync mover must be able to read the volume.
 POSTGRES_UID = 999
 
-# Every pod stays off the control-plane nodes (matches vintagestory.py).
+# Keep every pod off the control-plane nodes.
 _WORKER_NODE_AFFINITY = k8s.core.v1.NodeAffinityArgs(
     required_during_scheduling_ignored_during_execution=(
         k8s.core.v1.NodeSelectorArgs(
@@ -109,11 +103,9 @@ _WORKER_NODE_AFFINITY = k8s.core.v1.NodeAffinityArgs(
 
 WORKER_ONLY = k8s.core.v1.AffinityArgs(node_affinity=_WORKER_NODE_AFFINITY)
 
-# ML inference is CPU-bound, so keep it off the node running the Immich job
-# workers (immich-microservices), which own node5's CPU during a drain. With two
-# workers this lands ML on the other one. Preferred, not required: required
-# anti-affinity is symmetric, so it would also block the workers from moving onto
-# ML's node (e.g. during a kured drain) and wedge the pipeline.
+# ML is CPU-bound: keep it off the job-worker node. Preferred, not required —
+# required anti-affinity is symmetric and would block the workers from draining
+# onto ML's node.
 ML_AFFINITY = k8s.core.v1.AffinityArgs(
     node_affinity=_WORKER_NODE_AFFINITY,
     pod_anti_affinity=k8s.core.v1.PodAntiAffinityArgs(
@@ -135,8 +127,8 @@ ML_AFFINITY = k8s.core.v1.AffinityArgs(
 def _db_env():
     """Env shared by the API and the workers.
 
-    Typed args on purpose: a dict with a snake_case `value_from` key passes
-    through untouched and the API server drops it, leaving the password empty.
+    Typed args: a plain dict with a snake_case `value_from` key is dropped by the
+    API server, leaving the password empty.
     """
     return [
         k8s.core.v1.EnvVarArgs(name="DB_HOSTNAME", value="immich-postgres"),
@@ -151,9 +143,8 @@ def _db_env():
             ),
         ),
         k8s.core.v1.EnvVarArgs(name="REDIS_HOSTNAME", value="immich-valkey"),
-        # v3.4.2's Prometheus exporter binds the `::` default (IPv6-only), so
-        # scrapes against the pod's IPv4 address fail; 0.0.0.0 covers both the
-        # API and the metrics listeners.
+        # The exporter defaults to `::` (IPv6-only), so IPv4 scrapes fail;
+        # 0.0.0.0 binds both the API and the metrics listener.
         k8s.core.v1.EnvVarArgs(name="IMMICH_HOST", value="0.0.0.0"),
         k8s.core.v1.EnvVarArgs(
             name="IMMICH_CONFIG_FILE", value=f"{CONFIG_DIR}/immich-config.json"
@@ -182,10 +173,8 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
-    # HTTP-only deployment: without this the web UI upgrades every request to
-    # https and the VIP stops working. CSP itself is switched off — the default
-    # directives block the inline SvelteKit bootstrap script (the UI hangs on
-    # its spinner), and there is no HTTPS origin here to protect.
+    # HTTP-only: the default helmet force-upgrades to https and the VIP breaks.
+    # CSP off: the defaults block the inline SvelteKit bootstrap script.
     immich_helmet = k8s.core.v1.ConfigMap(
         "immich-helmet",
         metadata=ObjectMetaArgs(name="immich-helmet", namespace=NAMESPACE),
@@ -193,8 +182,7 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
-    # Static NFS volume: no provisioner needed, and mountOptions mirror the
-    # options this workstation uses in /etc/fstab.
+    # Static NFS volume: no provisioner, so the PV carries the mount options.
     media_pv = k8s.core.v1.PersistentVolume(
         MEDIA_PV,
         metadata=ObjectMetaArgs(name=MEDIA_PV),
@@ -222,7 +210,7 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace, media_pv]),
     )
 
-    # 16 Gi: embeddings + indexes + WAL for ~100k assets outgrow the default 8.
+    # 16 Gi: embeddings + indexes + WAL for ~100k assets.
     postgres_storage = k8s.core.v1.PersistentVolumeClaim(
         POSTGRES_VOLUME,
         metadata=ObjectMetaArgs(name=POSTGRES_VOLUME, namespace=NAMESPACE),
@@ -236,8 +224,7 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
-    # Model weights only (CLIP + faces, ~2 GiB). Disposable, so scratch + Delete:
-    # losing it just re-downloads, and it must not be snapshotted or backed up.
+    # Model weights (~2 GiB), disposable: scratch class, no snapshot or backup.
     ml_storage = k8s.core.v1.PersistentVolumeClaim(
         ML_VOLUME,
         metadata=ObjectMetaArgs(name=ML_VOLUME, namespace=NAMESPACE),
@@ -269,10 +256,8 @@ def register(namespace):
                             name="valkey",
                             image=VALKEY_IMAGE,
                             image_pull_policy="IfNotPresent",
-                            # Queue-only. noeviction + a maxmemory below the pod
-                            # limit returns write errors instead of an OOM kill,
-                            # which would take every queued job with it. No RDB
-                            # or AOF: `emptyDir` state is worthless after restart.
+                            # noeviction + maxmemory: write errors instead of an
+                            # OOM kill that loses every queued job. No RDB/AOF.
                             args=[
                                 "valkey-server",
                                 "--maxmemory",
@@ -290,8 +275,8 @@ def register(namespace):
                                     container_port=VALKEY_PORT,
                                 )
                             ],
-                            # 512Mi: an ingest backlog holds tens of thousands
-                            # of BullMQ jobs, and an OOM kill loses them all.
+                            # 512Mi: a backlog holds tens of thousands of jobs;
+                            # an OOM kill loses them all.
                             resources=k8s.core.v1.ResourceRequirementsArgs(
                                 requests={"cpu": "50m", "memory": "128Mi"},
                                 limits={"memory": "512Mi"},
@@ -312,7 +297,7 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
-    # DNS for the clients: DB_HOSTNAME / REDIS_HOSTNAME are Service names.
+    # DB_HOSTNAME / REDIS_HOSTNAME resolve to these Service names.
     immich_postgres_service = k8s.core.v1.Service(
         "immich-postgres",
         metadata=ObjectMetaArgs(name="immich-postgres", namespace=NAMESPACE),
@@ -341,7 +326,7 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
-    # Recreate, not RollingUpdate: the RWO volume cannot be attached twice.
+    # Recreate: the RWO volume cannot be attached twice.
     immich_postgres = k8s.apps.v1.Deployment(
         "immich-postgres",
         metadata=ObjectMetaArgs(name="immich-postgres", namespace=NAMESPACE),
@@ -365,8 +350,8 @@ def register(namespace):
                             env=[
                                 {"name": "POSTGRES_USER", "value": "immich"},
                                 {"name": "POSTGRES_DB", "value": "immich"},
-                                # POSTGRES_PASSWORD is read at initdb only: rotating
-                                # immichDbPassword needs an ALTER ROLE in the DB.
+                                # Read at initdb only; rotating the secret needs
+                                # an ALTER ROLE in the DB.
                                 k8s.core.v1.EnvVarArgs(
                                     name="POSTGRES_PASSWORD",
                                     value_from=k8s.core.v1.EnvVarSourceArgs(
@@ -382,13 +367,13 @@ def register(namespace):
                                     "value": "--data-checksums",
                                 },
                                 # Subdirectory: a lost+found at the mount root
-                                # makes initdb refuse the directory.
+                                # makes initdb refuse it.
                                 {
                                     "name": "PGDATA",
                                     "value": "/var/lib/postgresql/data/pgdata",
                                 },
-                                # Worker thin pools are HDD-backed: disk-based
-                                # vector index instead of in-memory HNSW.
+                                # HDD-backed storage: disk-based vector index
+                                # instead of in-memory HNSW.
                                 {"name": "DB_STORAGE_TYPE", "value": "HDD"},
                             ],
                             ports=[
@@ -436,7 +421,7 @@ def register(namespace):
                                 )
                             ),
                         ),
-                        # Default /dev/shm is 64 MiB; postgres wants more.
+                        # Default /dev/shm is 64 MiB; postgres needs more.
                         k8s.core.v1.VolumeArgs(
                             name="dshm",
                             empty_dir=k8s.core.v1.EmptyDirVolumeSourceArgs(
@@ -462,8 +447,8 @@ def register(namespace):
         ),
         spec=k8s.apps.v1.DeploymentSpecArgs(
             replicas=1,
-            # Recreate: an image bump runs migrations, and a rolling update
-            # would keep the old version draining the same queues.
+            # Recreate: an image bump runs migrations; a rolling update would keep
+            # the old version draining the same queues.
             strategy=k8s.apps.v1.DeploymentStrategyArgs(type="Recreate"),
             selector=k8s.meta.v1.LabelSelectorArgs(
                 match_labels={"app": "immich-server"}
@@ -475,10 +460,10 @@ def register(namespace):
                 spec=k8s.core.v1.PodSpecArgs(
                     priority_class_name="app-medium",
                     affinity=WORKER_ONLY,
-                    # Service links would inject IMMICH_*_PORT variables into a
-                    # process that parses IMMICH_* as its own config.
+                    # Service links inject IMMICH_*_PORT into a process that
+                    # parses IMMICH_* as its own config.
                     enable_service_links=False,
-                    # The export squashes root, so the image's `node` user.
+                    # The export squashes root, so run as the image's `node` user.
                     security_context=k8s.core.v1.PodSecurityContextArgs(
                         run_as_user=IMMICH_UID,
                         run_as_group=IMMICH_UID,
@@ -496,10 +481,9 @@ def register(namespace):
                                     "name": "IMMICH_HELMET_FILE",
                                     "value": f"{CONFIG_DIR}/helmet.json",
                                 },
-                                # Cluster CIDRs, so proxy-supplied addresses are
-                                # honoured. With the interceptor's default Cluster
-                                # traffic policy those are node IPs, not the
-                                # browser's — good enough for rate limiting only.
+                                # Cluster CIDRs. With the interceptor's Cluster
+                                # policy the proxy address is the node IP, so this
+                                # is good enough for rate limiting only.
                                 {
                                     "name": "IMMICH_TRUSTED_PROXIES",
                                     "value": "10.42.0.0/16,10.43.0.0/16",
@@ -522,11 +506,9 @@ def register(namespace):
                                 requests={"cpu": "500m", "memory": "1Gi"},
                                 limits={"cpu": "1", "memory": "2Gi"},
                             ),
-                            # First start runs migrations behind a Postgres
-                            # advisory lock; on HDD-backed storage that is ~18 min
-                            # and Immich says not to restart mid-way. 15 min timed
-                            # the probe out and the pod restart-looped, so 30 min
-                            # (180 x 10s) clears the migration with margin.
+                            # First start runs migrations behind an advisory lock
+                            # on slow storage and must not be restarted mid-way;
+                            # 180 x 10s = 30 min clears it with margin.
                             startup_probe=k8s.core.v1.ProbeArgs(
                                 http_get=k8s.core.v1.HTTPGetActionArgs(
                                     path="/api/server/ping",
@@ -652,8 +634,8 @@ def register(namespace):
                             env=_db_env()
                             + [
                                 {"name": "IMMICH_WORKERS_EXCLUDE", "value": "api"},
-                                # Job/queue metrics come from the worker, not
-                                # from the API pod that sleeps.
+                                # Job/queue metrics come from the worker, not the
+                                # sleeping API pod.
                                 {
                                     "name": "IMMICH_TELEMETRY_INCLUDE",
                                     "value": "io,job",
@@ -665,15 +647,9 @@ def register(namespace):
                                     container_port=MICROSERVICES_METRICS_PORT,
                                 )
                             ],
-                            # No HTTP health endpoint on the worker; the metrics
-                            # port is scraped, not probed.
-                            # 4 CPUs for the ingest (was 2, which pinned during
-                            # thumbnail + metadata work); node5 has 8 vCPUs.
-                            # 6 Gi: the ingest walked 3.3 -> 4.2 Gi in twenty minutes
-                            # with a thumbnail backlog, so 5 Gi would have OOM-killed
-                            # it. memory.current also carries NFS page cache, so the
-                            # limit is headroom, not a target; requests stay low and
-                            # the pod is not the scheduler's problem.
+                            # No HTTP health endpoint; the metrics port is scraped.
+                            # 4 CPU / 6 Gi: headroom for a thumbnail backlog
+                            # (memory.current also carries NFS page cache).
                             resources=k8s.core.v1.ResourceRequirementsArgs(
                                 requests={"cpu": "500m", "memory": "1500Mi"},
                                 limits={"cpu": "4", "memory": "6Gi"},
@@ -723,10 +699,7 @@ def register(namespace):
         ),
     )
 
-    # CPU-only ML server: the failover for the desktop GPU (see `urls` order in
-    # immich-config.json — Immich retries the next URL when one fails, so the
-    # desktop stays primary). ML_AFFINITY keeps it off node5, which has ~1.4 CPU
-    # free; the limit is that headroom, and the first request downloads the models.
+    # CPU ML failover for the desktop GPU (see `urls` in immich-config.json).
     immich_ml = k8s.apps.v1.Deployment(
         "immich-machine-learning",
         metadata=ObjectMetaArgs(
@@ -753,9 +726,9 @@ def register(namespace):
                             image=ML_IMAGE,
                             image_pull_policy="IfNotPresent",
                             env=[
-                                # Immich's Node client pools sockets far past the
-                                # image's 2s keep-alive, and a stale socket drops
-                                # the request (jobs are attempts: 1).
+                                # Node client pools sockets past the image's 2s
+                                # keep-alive; a stale socket drops the job
+                                # (attempts: 1).
                                 {
                                     "name": "MACHINE_LEARNING_HTTP_KEEPALIVE_TIMEOUT_S",
                                     "value": "600",
@@ -771,9 +744,8 @@ def register(namespace):
                                     name="http", container_port=ML_PORT
                                 )
                             ],
-                            # 1 CPU: node6's free headroom. 2 Gi: the default
-                            # models (CLIP + faces, OCR off) peak near 750 MiB,
-                            # so 1 Gi would be tight on a bulk pass.
+                            # 1 CPU / 2 Gi: default models (CLIP + faces) peak
+                            # near 750 MiB.
                             resources=k8s.core.v1.ResourceRequirementsArgs(
                                 requests={"cpu": "250m", "memory": "512Mi"},
                                 limits={"cpu": "1", "memory": "2Gi"},
@@ -856,9 +828,8 @@ def register(namespace):
         metadata=ObjectMetaArgs(name="immich", namespace=NAMESPACE),
         spec={
             "target": {"service": "immich-server", "port": IMMICH_PORT},
-            # The VIP is an IP, so the route has to be host-scoped: KEDA picks
-            # the first matching route across all apps behind one interceptor,
-            # and paseo also claims a hostless "/".
+            # The VIP is an IP, so the route is host-scoped: KEDA picks the first
+            # matching route, and paseo also claims a hostless "/".
             "rules": [
                 {"hosts": [IMMICH_LB_IP], "paths": [{"value": "/"}]},
             ],
@@ -887,8 +858,7 @@ def register(namespace):
         kind="ScaledObject",
         metadata=ObjectMetaArgs(name="immich", namespace=NAMESPACE),
         spec={
-            # Temporarily 1 for the ingest window: a port-forward target must
-            # exist, and the run takes hours. Back to 0 afterwards.
+            # 1 during long ingest runs: a pod must exist to port-forward to.
             "minReplicaCount": 1,
             # One API pod is enough: KEDA only has to move between 0 and 1.
             "maxReplicaCount": 1,
