@@ -16,7 +16,7 @@ vints_server_image_tag: 1.2.2
 vints_standin_image_tag: 1.0.8
 
 # renovate: datasource=docker depName=registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/paseo
-paseo_image_tag: 0.2.3
+paseo_image_tag: 0.2.4
 
 # renovate: datasource=docker depName=ghcr.io/donkie/spoolman
 spoolman_image_tag: 0.27.0

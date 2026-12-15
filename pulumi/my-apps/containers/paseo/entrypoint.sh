@@ -25,7 +25,7 @@ echo "[paseo-ops] ownership set: $(stat -c '%n %u:%g %a' "$CLINE_CONFIG_DIR" "$C
 
 # --- 2. Daemon config from installed CLI model catalog.
 # npm --prefix nests deps under the package; the prefix is set in the Dockerfile.
-LLMS_MODELS="${CLINE_MODELS_MODULE:-/opt/cline/lib/node_modules/cline/node_modules/@cline/llms/dist/models.js}"
+LLMS_MODELS="${CLINE_MODELS_MODULE:-/opt/cline/lib/node_modules/@cline/llms/dist/models.js}"
 MODEL_PROVIDER="${CLINE_MODELS_PROVIDER:-cline-pass}"
 DEFAULT_MODEL="${CLINE_DEFAULT_MODEL:-cline-pass/deepseek-v4.1-flash}"
 
