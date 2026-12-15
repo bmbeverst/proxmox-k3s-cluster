@@ -238,9 +238,10 @@ kured = k8s.helm.v3.Release(
             "configuration": {
                 # One node at a time (etcd quorum).
                 "concurrency": 1,
-                # Spacing: period caps reboot gap; lockReleaseDelay adds node grace.
-                "period": "2h",
-                "lockReleaseDelay": "30m",
+                # period is the sentinel check interval; the lock delay is the real
+                # spacing (30m produced 44-77m gaps).
+                "period": "1h",
+                "lockReleaseDelay": "2h",
                 # Abort drain after 10m, kured retries.
                 "drainTimeout": "10m",
                 "skipWaitForDeleteTimeout": 60,
@@ -485,7 +486,12 @@ piraeus = k8s.helm.v3.Release(
                     {
                         "name": "DrbdOptions/PeerDevice/resync-rate",
                         "value": "20480",
-                    }
+                    },
+                    # Default is 5 (0.5s): a blip drops every peer and costs quorum.
+                    {
+                        "name": "DrbdOptions/Net/ping-timeout",
+                        "value": "20",
+                    },
                 ],
                 # Satellites must run on every node: each volume's third quorum vote (a diskless
                 # replica) lives on a control plane today, and LINSTOR may place one anywhere.
