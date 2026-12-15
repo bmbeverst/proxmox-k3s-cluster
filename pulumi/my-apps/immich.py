@@ -648,11 +648,11 @@ def register(namespace):
                                 )
                             ],
                             # No HTTP health endpoint; the metrics port is scraped.
-                            # 4 CPU / 6 Gi: headroom for a thumbnail backlog
-                            # (memory.current also carries NFS page cache).
+                            # 4 Gi, not 6: the old limit exceeded node6's allocatable,
+                            # so bursts evicted neighbours instead of reclaiming cache.
                             resources=k8s.core.v1.ResourceRequirementsArgs(
-                                requests={"cpu": "500m", "memory": "1500Mi"},
-                                limits={"cpu": "4", "memory": "6Gi"},
+                                requests={"cpu": "500m", "memory": "1Gi"},
+                                limits={"cpu": "4", "memory": "4Gi"},
                             ),
                             volume_mounts=[
                                 k8s.core.v1.VolumeMountArgs(
