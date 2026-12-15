@@ -1,7 +1,7 @@
 {
   "backup": { "database": { "cronExpression": "0 2 * * *", "enabled": true, "keepLastAmount": 7 } },
   "ffmpeg": {
-    "transcode": "disabled",
+    "transcode": "optimal",
     "threads": 2,
     "acceptedContainers": ["mp4", "mov", "ogg", "webm"]
   },
