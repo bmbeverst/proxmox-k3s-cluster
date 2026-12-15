@@ -5,6 +5,7 @@
 #   kube_*                     -> kube-state-metrics
 #   kubelet_volume_stats_*     -> kubelet-resources
 #   node_zfs_*, node_filesystem_*, up{job="omv"} -> omv (node_exporter on the NAS)
+#   zfs_vdev_*                   -> omv (textfile script on the NAS: scripts/omv-zfs-textfile.sh)
 #   volsync_*                  -> volsync
 #   vints_standin_*            -> vints-standin
 #   up{job="immich-metrics"}   -> immich-metrics (API 8081 + worker 8082)
@@ -225,6 +226,44 @@ groups:
           severity: critical
         annotations:
           summary: "ZFS pool {{ $labels.zpool }} is {{ $labels.state }}"
+
+      # Pool state stays "online" while one disk in a redundant vdev is faulted
+      # (seen 2026-12: `backup` ran weeks with a FAULTED raidz2 leaf and never
+      # left ONLINE), so per-disk health comes from the textfile script on OMV.
+      # avail/inuse are a spare's normal states, not faults.
+      - alert: ZfsVdevNotOnline
+        expr: zfs_vdev_state{job="omv",state!~"online|avail|inuse"} == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ZFS disk {{ $labels.vdev }} in pool {{ $labels.pool }} is {{ $labels.state }}"
+          description: The pool runs on its remaining redundancy until the disk is replaced.
+
+      # Counters reset on `zpool clear`, so offset delta, not increase(). This is
+      # also the flap detector: a USB disk that faults and recovers inside the 5m
+      # window above still piles up errors here.
+      - alert: ZfsVdevErrors
+        expr: >-
+          (zfs_vdev_errors{job="omv"}
+          - zfs_vdev_errors{job="omv"} offset 1h) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ZFS {{ $labels.type }} errors on {{ $labels.vdev }} in pool {{ $labels.pool }}"
+          description: Errors accumulate while a disk flaps before it faults for good.
+
+      # The zfs collector silently exports nothing without root + the explicit
+      # flag; both ZFS rules above go blind without the pool state series.
+      - alert: ZfsMetricsAbsent
+        expr: absent(node_zfs_zpool_state{job="omv"})
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: ZFS pool metrics are not being scraped
+          description: Pool and disk health cannot be judged while the collector is unobserved.
 
       - alert: OMVFilesystemAlmostFull
         expr: >-
