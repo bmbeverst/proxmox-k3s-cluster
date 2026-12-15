@@ -24,14 +24,15 @@ fi
 echo "[paseo-ops] ownership set: $(stat -c '%n %u:%g %a' "$CLINE_CONFIG_DIR" "$CLINE_CONFIG_DIR/data/settings")"
 
 # --- 2. Daemon config from installed CLI model catalog.
-LLMS_MODELS="${CLINE_MODELS_MODULE:-/usr/local/lib/node_modules/cline/node_modules/@cline/llms/dist/models.js}"
+# npm --prefix nests deps under the package; the prefix is set in the Dockerfile.
+LLMS_MODELS="${CLINE_MODELS_MODULE:-/opt/cline/lib/node_modules/cline/node_modules/@cline/llms/dist/models.js}"
 MODEL_PROVIDER="${CLINE_MODELS_PROVIDER:-cline-pass}"
 DEFAULT_MODEL="${CLINE_DEFAULT_MODEL:-cline-pass/deepseek-v4.1-flash}"
-if [ ! -f "$LLMS_MODELS" ]; then
-  echo "[paseo-ops] FATAL: no Cline model catalog at $LLMS_MODELS" >&2
-  exit 1
-fi
-ADDITIONAL_MODELS="$(node -e '
+
+# A missing catalog costs model curation, not the daemon: degrade, never crashloop.
+ADDITIONAL_MODELS='[]'
+if [ -f "$LLMS_MODELS" ]; then
+  ADDITIONAL_MODELS="$(node -e '
   const m = require(process.argv[1]);
   const generated = m.getGeneratedModelsForProvider(process.argv[2]);
   const models = Array.isArray(generated) ? generated : Object.values(generated || {});
@@ -45,10 +46,10 @@ ADDITIONAL_MODELS="$(node -e '
   }
   for (const entry of list) if (entry.id === process.argv[3]) entry.isDefault = true;
   console.log(JSON.stringify(list));
-' "$LLMS_MODELS" "$MODEL_PROVIDER" "$DEFAULT_MODEL")" || {
-  echo "[paseo-ops] FATAL: could not list models for $MODEL_PROVIDER" >&2
-  exit 1
-}
+' "$LLMS_MODELS" "$MODEL_PROVIDER" "$DEFAULT_MODEL" 2>/dev/null)" || ADDITIONAL_MODELS='[]'
+else
+  echo "[paseo-ops] WARN: no Cline model catalog found; using provider defaults" >&2
+fi
 echo "[paseo-ops] models: $(printf '%s' "$ADDITIONAL_MODELS" | jq 'length') for $MODEL_PROVIDER"
 
 cfg="$(mktemp)"
