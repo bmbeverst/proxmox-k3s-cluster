@@ -3,6 +3,8 @@
 #
 # Every metric name below comes from a job in the vmsingle scrape config:
 #   kube_*                     -> kube-state-metrics
+#   container_*                -> kubelet (/metrics/cadvisor, kept for KRR)
+#   drbd_*                     -> drbd (drbd-reactor exporter on the satellites)
 #   kubelet_volume_stats_*     -> kubelet-resources
 #   node_zfs_*, node_filesystem_*, up{job="omv"} -> omv (node_exporter on the NAS)
 #   zfs_vdev_*                   -> omv (textfile script on the NAS: scripts/omv-zfs-textfile.sh)
@@ -151,6 +153,47 @@ groups:
             {{ $labels.namespace }}/{{ $labels.pod }} restarted
             {{ $value | humanize }} times in the last hour
 
+      # Projection, not a ratio: flat containers stay quiet. `max by` first, or
+      # stale series from a moved pod abort the join.
+      - alert: ContainerOOMImminent
+        expr: >-
+          max by (namespace, pod, container) (
+            predict_linear(container_memory_working_set_bytes{job="kubelet"}[30m], 3600)
+          ) > on (namespace, pod, container)
+          max by (namespace, pod, container) (
+            kube_pod_container_resource_limits{resource="memory"}
+          )
+          and on (namespace, pod, container)
+          max by (namespace, pod, container) (
+            delta(container_memory_working_set_bytes{job="kubelet"}[30m])
+          ) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $labels.namespace }}/{{ $labels.pod }} container
+            {{ $labels.container }} will hit its memory limit within the hour
+          description: >-
+            Working set is projected to pass the limit at the current rate;
+            expect an OOM kill. Raise the limit or find the leak.
+
+      # One alert per OOM: restart delta + reason, self-clears in 30m.
+      - alert: ContainerOOMKilled
+        expr: >-
+          (kube_pod_container_status_restarts_total
+          - kube_pod_container_status_restarts_total offset 30m) > 0
+          and on (namespace, pod, container)
+          kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $labels.namespace }}/{{ $labels.pod }} container
+            {{ $labels.container }} was OOMKilled
+          description: The kernel killed it for exceeding its memory limit.
+
       # Cheap stand-in for LINSTOR resource health: a node without a satellite has
       # lost its replicas, while the volume keeps serving from the surviving copy.
       # 15m tolerates the DaemonSet being recreated during a SUC/kured reboot.
@@ -166,6 +209,29 @@ groups:
           summary: >-
             LINSTOR satellite {{ $labels.daemonset }} has {{ $value }} unavailable pod
           description: Replicas on that node are unusable until the satellite returns.
+
+      # Suspended I/O never recovers on its own; the pod cannot even unmount.
+      - alert: DrbdSuspendedIo
+        expr: max by (name) (drbd_resource_suspended) == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "DRBD volume {{ $labels.name }} has suspended I/O"
+          description: >-
+            Quorum was lost or the backing device errored, so every I/O blocks.
+            Pods using it cannot terminate, restart or detach.
+
+      - alert: DrbdForceIoFailures
+        expr: max by (name) (drbd_resource_forceiofailures) == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "DRBD volume {{ $labels.name }} is forcing I/O failures"
+          description: >-
+            LINSTOR turned the volume into an error device; whatever uses it is
+            about to fail its writes and be evicted.
 
   # Each ReplicationSource syncs once a day at its own hour, so "stale" means no
   # completed sync inside 25h. The `min_over_time(up)` guard keeps the rule quiet
@@ -207,6 +273,48 @@ groups:
         annotations:
           summary: VolSync metrics are not being scraped
           description: Backup freshness cannot be judged while the controller is unobserved.
+
+  - name: pve
+    rules:
+      # Host pressure: iowait 79%/load 27 was invisible here on 2026-12-15.
+      - alert: PveIoSaturated
+        expr: >-
+          rate(node_pressure_io_stalled_seconds_total{job="pve"}[5m]) > 0.3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $labels.instance }} is I/O stalled
+            {{ $value | humanizePercentage }} of the time
+          description: >-
+            Every task on the host is blocked on disk. Guests lose their
+            deadlines long before they lose the CPU or the memory.
+
+      - alert: PveMemoryPressure
+        expr: >-
+          node_memory_MemAvailable_bytes{job="pve"}
+          / node_memory_MemTotal_bytes{job="pve"} < 0.12
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} has {{ $value | humanizePercentage }} memory available"
+          description: >-
+            VMs plus ARC have eaten the host's headroom; reclaim and swapping
+            start here, and swap on a spinning pool is what turns it into a stall.
+
+      - alert: PveSwapping
+        expr: >-
+          rate(node_vmstat_pswpin{job="pve"}[5m]) > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} is swapping in {{ $value | humanize }} pages/s"
+          description: >-
+            Guest memory has been pushed to swap. On pve2 swap is a zvol on the
+            spinning pool, so this is also an I/O storm.
 
   - name: omv
     rules:
