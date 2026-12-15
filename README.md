@@ -76,6 +76,15 @@ Pyinfra is an automation tool used to deploy and manage the k3s cluster. It prov
 
 The project uses Pyinfra to orchestrate the deployment of k3s across multiple Flatcar nodes, ensuring consistent configuration and automated setup of the cluster.
 
+Run deployments from `pyinfra/`: `group_data/all.py` reads `.vault_pass` relative to the working directory.
+
+```
+cd pyinfra
+uv run --group infra pyinfra inventory.py install_node_exporter.py --limit pve_hosts
+```
+
+`pve_hosts` (the hypervisors) connect as root and have no sudo, so their operations must not pass `_sudo=True`. Everything else targets the k3s nodes through `k3s_servers` / `k3s_agents`.
+
 ### Pulumi
 
 This the code to manage the kubernetes cluster using Pulumi. It provides a declarative way to define the infrastructure for the Kubernetes cluster, including the nodes, networking, and storage. The project uses Pulumi to automate the deployment of k3s across multiple Flatcar nodes, ensuring consistent configuration and automated setup of the cluster.

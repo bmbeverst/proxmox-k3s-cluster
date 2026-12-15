@@ -7,6 +7,7 @@
 #   drbd_*                     -> drbd (drbd-reactor exporter on the satellites)
 #   kubelet_volume_stats_*     -> kubelet-resources
 #   node_zfs_*, node_filesystem_*, up{job="omv"} -> omv (node_exporter on the NAS)
+#   node_memory_*, node_pressure_*, node_vmstat_* -> pve (node_exporter on the hypervisors)
 #   zfs_vdev_*                   -> omv (textfile script on the NAS: scripts/omv-zfs-textfile.sh)
 #   volsync_*                  -> volsync
 #   vints_standin_*            -> vints-standin
