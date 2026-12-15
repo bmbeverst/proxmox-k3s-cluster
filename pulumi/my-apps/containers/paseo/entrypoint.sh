@@ -82,11 +82,26 @@ else
 fi
 rm -f "$cfg"
 
-# --- 3. Credentials from Secret; missing seed is fatal.
-if [ -f "$SEED" ]; then
-  install -m 0600 -o paseo -g paseo "$SEED" "$CLINE_CONFIG_DIR/data/settings/providers.json" 2>/dev/null \
-    || { cp "$SEED" "$CLINE_CONFIG_DIR/data/settings/providers.json"; chmod 0600 "$CLINE_CONFIG_DIR/data/settings/providers.json"; }
-  echo "[paseo-ops] seeded Cline credentials from $SEED"
+# --- 3. Credentials: newer token wins (CLI refreshes on the PVC, Secret goes stale).
+PROVIDERS="$CLINE_CONFIG_DIR/data/settings/providers.json"
+
+# Newest token expiry in a providers.json; 0 when absent or unreadable.
+newest_expiry() {
+  jq -r '[.providers[]?.settings.auth.expiresAt // 0] | max // 0' "$1" 2>/dev/null || echo 0
+}
+
+seed_expiry=0
+if [ -f "$SEED" ]; then seed_expiry="$(newest_expiry "$SEED")"; fi
+pvc_expiry=0
+if [ -s "$PROVIDERS" ]; then pvc_expiry="$(newest_expiry "$PROVIDERS")"; fi
+
+if [ "$pvc_expiry" -gt 0 ] && [ "$pvc_expiry" -ge "$seed_expiry" ]; then
+  # Delete the file to force a re-seed from the Secret.
+  echo "[paseo-ops] keeping Cline credentials on the PVC (expires $pvc_expiry, seed $seed_expiry)"
+elif [ -f "$SEED" ]; then
+  install -m 0600 -o paseo -g paseo "$SEED" "$PROVIDERS" 2>/dev/null \
+    || { cp "$SEED" "$PROVIDERS"; chmod 0600 "$PROVIDERS"; }
+  echo "[paseo-ops] seeded Cline credentials from $SEED (expires $seed_expiry, PVC $pvc_expiry)"
 else
   echo "[paseo-ops] FATAL: no Cline seed at $SEED (mount the ClinePass Secret there; CLINE_PROVIDERS_SEED overrides)" >&2
   exit 1
