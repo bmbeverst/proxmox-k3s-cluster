@@ -744,11 +744,10 @@ def register(namespace):
                                     name="http", container_port=ML_PORT
                                 )
                             ],
-                            # 1 CPU / 2 Gi: default models (CLIP + faces) peak
-                            # near 750 MiB.
+                            # 1 CPU / 3 Gi: headroom above the default models' peak.
                             resources=k8s.core.v1.ResourceRequirementsArgs(
                                 requests={"cpu": "250m", "memory": "512Mi"},
-                                limits={"cpu": "1", "memory": "2Gi"},
+                                limits={"cpu": "1", "memory": "3Gi"},
                             ),
                             readiness_probe=k8s.core.v1.ProbeArgs(
                                 http_get=k8s.core.v1.HTTPGetActionArgs(
