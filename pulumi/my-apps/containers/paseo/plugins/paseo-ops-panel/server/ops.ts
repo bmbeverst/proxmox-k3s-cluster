@@ -1,7 +1,14 @@
 import type { PaseoApi } from "@getpaseo/client";
 import type { RpcInput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { guardRpc, runCommandRpc, runRawRpc, type RunResult } from "../shared/ops";
+import {
+  guardRpc,
+  runCommandRpc,
+  runRawRpc,
+  fetchUsageRpc,
+  type ClineUsage,
+  type RunResult,
+} from "../shared/ops";
 
 /** Absolute path to the guard approval CLI; override with CLINE_GUARD_BIN. */
 const GUARD_BIN =
@@ -107,4 +114,31 @@ export function runGuard(input: RpcInput<typeof guardRpc>, context: PluginHandle
     shell = `${bin} ${input.guard} ${flag}`;
   }
   return runInTerminal(context.paseo, input.workspaceId, shell);
+}
+
+const CLINE_API_KEY = process.env.CLINE_API_KEY;
+const USAGE_ENDPOINT = "https://api.cline.bot/api/v1/users/me/plan/usage-limits";
+
+/** Parse the Cline usage response envelope; returns null on HTTP errors or unexpected shapes. */
+function parseUsage(data: unknown): ClineUsage | null {
+  if (!data || typeof data !== "object") return null;
+  const envelope = data as { data?: Record<string, unknown> };
+  const raw = envelope.data ?? null;
+  if (!raw || typeof raw !== "object") return null;
+  const usage = raw as Partial<ClineUsage>;
+  if (usage.five_hour_percent == null && usage.weekly_percent == null) return null;
+  return {
+    five_hour_percent: usage.five_hour_percent ?? null,
+    weekly_percent: usage.weekly_percent ?? null,
+  };
+}
+
+// Endpoint is undocumented; envelope parsing happens server-side before client sees it.
+export async function fetchUsage(input: RpcInput<typeof fetchUsageRpc>): Promise<ClineUsage | null> {
+  if (!CLINE_API_KEY) throw new Error("CLINE_API_KEY not set; create at app.cline.bot → Settings → API Keys");
+  const response = await fetch(USAGE_ENDPOINT, {
+    headers: { Authorization: `Bearer ${CLINE_API_KEY}`, Accept: "application/json" },
+  });
+  if (!response.ok) return null;
+  return parseUsage(await response.json());
 }

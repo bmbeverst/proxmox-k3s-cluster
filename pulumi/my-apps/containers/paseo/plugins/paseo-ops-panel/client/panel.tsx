@@ -1,11 +1,13 @@
 import type { PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   COMMAND_IDS,
+  ClineUsage,
+  fetchUsageRpc,
   GUARDS,
   guardRpc,
   runCommandRpc,
@@ -38,6 +40,7 @@ export function OpsPanel({ theme, layout, workspaceId }: PluginWorkspacePanelPro
   const runCommand = useRpc(runCommandRpc);
   const runRaw = useRpc(runRawRpc);
   const runGuard = useRpc(guardRpc);
+  const fetchUsage = useRpc(fetchUsageRpc);
   const toast = useToast();
 
   const [result, setResult] = useState<RunResult | null>(null);
@@ -73,7 +76,13 @@ export function OpsPanel({ theme, layout, workspaceId }: PluginWorkspacePanelPro
     onError,
   });
 
-  const busy = command.isPending || rawRun.isPending || guard.isPending;
+  // Fetch quota on open and refresh every minute; cache in TanStack Query.
+  // Fetch quota on open and refresh every minute; cache in TanStack Query.
+  const { data: usage } = useQuery<ClineUsage | null>({
+    queryKey: ["usage", workspaceId],
+    queryFn: async () => fetchUsage({ workspaceId }),
+    staleTime: 60_000,
+  });
 
   const styles = useMemo(
     () => ({
@@ -122,6 +131,8 @@ export function OpsPanel({ theme, layout, workspaceId }: PluginWorkspacePanelPro
     }),
     [theme, layout.compact],
   );
+
+  const busy = command.isPending || rawRun.isPending || guard.isPending;
 
   const statusText = busy
     ? "Running..."

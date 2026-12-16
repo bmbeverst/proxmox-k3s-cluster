@@ -35,7 +35,14 @@ export const runCommandRpc = defineRpc({
   output: runResult,
 });
 
-/** Run a free-text shell command in the workspace. */
+// Endpoint is undocumented; response shape may change.
+// Server parses the envelope server-side before client sees it.
+export type ClineUsage = {
+  five_hour_percent: number | null;
+  weekly_percent: number | null;
+};
+
+/** Run an arbitrary shell command in the workspace. */
 export const runRawRpc = defineRpc({
   name: "ops.run-raw",
   input: z.object({
@@ -43,6 +50,19 @@ export const runRawRpc = defineRpc({
     command: z.string().min(1),
   }),
   output: runResult,
+});
+
+/** Fetch Cline plan usage limits. */
+/** Fetch Cline plan usage limits. */
+export const fetchUsageRpc = defineRpc({
+  name: "ops.fetch-usage",
+  input: z.object({ workspaceId: z.string() }),
+  output: z.nullable(
+    z.object({
+      five_hour_percent: z.number().nullable(),
+      weekly_percent: z.number().nullable(),
+    }),
+  ),
 });
 
 /** Approve, list, or clear dangerous-command-guard grants. */
