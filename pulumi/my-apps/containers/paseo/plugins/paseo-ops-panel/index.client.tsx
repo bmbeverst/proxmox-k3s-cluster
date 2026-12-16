@@ -13,7 +13,7 @@ export default function contribute(client: PluginClientContext) {
   client.addCommandCenterItem({
     id: "open-ops",
     title: "Open Repo Ops (with quota)",
-    icon: "Activity,",
+    icon: "Activity",
     keywords: ["git", "push", "pulumi", "guard", "quota"],
     context: "workspace",
     onSelect({ openPanel }: PluginWorkspaceCommandContext) {

@@ -53,7 +53,6 @@ export const runRawRpc = defineRpc({
 });
 
 /** Fetch Cline plan usage limits. */
-/** Fetch Cline plan usage limits. */
 export const fetchUsageRpc = defineRpc({
   name: "ops.fetch-usage",
   input: z.object({ workspaceId: z.string() }),

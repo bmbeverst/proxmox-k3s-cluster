@@ -6,8 +6,8 @@ import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   COMMAND_IDS,
-  ClineUsage,
   fetchUsageRpc,
+  type ClineUsage,
   GUARDS,
   guardRpc,
   runCommandRpc,
@@ -76,11 +76,9 @@ export function OpsPanel({ theme, layout, workspaceId }: PluginWorkspacePanelPro
     onError,
   });
 
-  // Fetch quota on open and refresh every minute; cache in TanStack Query.
-  // Fetch quota on open and refresh every minute; cache in TanStack Query.
   const { data: usage } = useQuery<ClineUsage | null>({
     queryKey: ["usage", workspaceId],
-    queryFn: async () => fetchUsage({ workspaceId }),
+    queryFn: () => fetchUsage({ workspaceId }),
     staleTime: 60_000,
   });
 
