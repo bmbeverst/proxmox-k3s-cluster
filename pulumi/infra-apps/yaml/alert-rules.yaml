@@ -158,16 +158,32 @@ groups:
       # stale series from a moved pod abort the join.
       - alert: ContainerOOMImminent
         expr: >-
-          max by (namespace, pod, container) (
-            predict_linear(container_memory_working_set_bytes{job="kubelet"}[30m], 3600)
-          ) > on (namespace, pod, container)
-          max by (namespace, pod, container) (
-            kube_pod_container_resource_limits{resource="memory"}
+          (
+            max by (namespace, pod, container) (
+              predict_linear(container_memory_working_set_bytes{job="kubelet"}[30m], 3600)
+            )
+            > on (namespace, pod, container)
+            max by (namespace, pod, container) (
+              kube_pod_container_resource_limits{resource="memory"}
+            )
           )
           and on (namespace, pod, container)
-          max by (namespace, pod, container) (
-            delta(container_memory_working_set_bytes{job="kubelet"}[30m])
-          ) > 0
+          (
+            max by (namespace, pod, container) (
+              container_memory_working_set_bytes{job="kubelet"}
+            )
+            / on (namespace, pod, container)
+            max by (namespace, pod, container) (
+              kube_pod_container_resource_limits{resource="memory"}
+            )
+            > 0.8
+          )
+          and on (namespace, pod, container)
+          (
+            time() - max by (namespace, pod, container) (
+              container_start_time_seconds{job="kubelet"}
+            ) > 1800
+          )
         for: 15m
         labels:
           severity: warning
