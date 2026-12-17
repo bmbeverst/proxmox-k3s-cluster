@@ -112,13 +112,38 @@ groups:
             {{ $value | humanizeDuration }}
 
       - alert: JobFailed
-        # restic-check has its own rule above.
-        expr: kube_job_status_failed{job_name!~"restic-check-.*"} > 0
+        # restic-check has its own rule above. SUC deletes and recreates its apply
+        # jobs on every attempt (deadline, node reboot, re-roll), so a failed job
+        # here is churn, not news; SystemUpgradeStalled covers it.
+        expr: >-
+          kube_job_status_failed{
+            job_name!~"restic-check-.*",namespace!="system-upgrade"
+          } > 0
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed"
+
+      - alert: SystemUpgradeStalled
+        # Job status cannot separate a roll in progress from one that stopped, so
+        # watch the outcome instead: the channel-driven plans always converge on one
+        # kubelet version, and SUC stops processing a plan whose job blew its
+        # deadline until someone touches the spec. Two versions for 2h = stuck.
+        expr: >-
+          count by (kubelet_version) (kube_node_info)
+          and on () (count(count by (kubelet_version) (kube_node_info)) > 1)
+        for: 2h
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $value }} nodes still run kubelet {{ $labels.kubelet_version }}
+            while other nodes have moved on
+          description: >-
+            A k3s roll has not converged. SUC deletes the failed apply job after
+            15m, so read the plan's message now: kubectl -n system-upgrade get
+            plans.
 
       - alert: PVCPending
         # VolSync creates two PVCs per source that are not workload volumes: the
@@ -309,17 +334,21 @@ groups:
             deadlines long before they lose the CPU or the memory.
 
       - alert: PveMemoryPressure
+        # The ratio alone fired on pve at 4 GiB of 32 GiB "available" with swap
+        # never touched: ZFS ARC is unreclaimable as far as MemAvailable is
+        # concerned, so a ZFS host always reads low. Demand real reclaim first.
         expr: >-
-          node_memory_MemAvailable_bytes{job="pve"}
-          / node_memory_MemTotal_bytes{job="pve"} < 0.12
+          (node_memory_MemAvailable_bytes{job="pve"}
+          / node_memory_MemTotal_bytes{job="pve"} < 0.12)
+          and on (instance) rate(node_vmstat_pswpin{job="pve"}[15m]) > 0
         for: 15m
         labels:
           severity: warning
         annotations:
           summary: "{{ $labels.instance }} has {{ $value | humanizePercentage }} memory available"
           description: >-
-            VMs plus ARC have eaten the host's headroom; reclaim and swapping
-            start here, and swap on a spinning pool is what turns it into a stall.
+            VMs plus ARC have eaten the host's headroom and it is now swapping
+            guest pages; swap on a spinning pool is what turns it into a stall.
 
       - alert: PveSwapping
         expr: >-

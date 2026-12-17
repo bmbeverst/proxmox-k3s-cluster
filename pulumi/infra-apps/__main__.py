@@ -487,10 +487,11 @@ piraeus = k8s.helm.v3.Release(
                         "name": "DrbdOptions/PeerDevice/resync-rate",
                         "value": "20480",
                     },
-                    # Default is 5 (0.5s): a blip drops every peer and costs quorum.
+                    # Default is 5 (0.5 s), so any blip drops every peer and costs quorum; pve2
+                    # stalls for seconds at a time, hence 50 (5 s).
                     {
                         "name": "DrbdOptions/Net/ping-timeout",
-                        "value": "20",
+                        "value": "50",
                     },
                 ],
                 # Satellites must run on every node: each volume's third quorum vote (a diskless
@@ -645,6 +646,14 @@ piraeus = k8s.helm.v3.Release(
                             "lvmThinPool": {},
                         },
                     ],
+                },
+                # node4 shares pve2's single spinning disk with node6: a tiebreaker there dies in
+                # the same stall as node6's replica and takes 2 of 3 votes with it. Voters stay on
+                # node1/node2 (pve), one hypervisor away from both copies.
+                {
+                    "name": "no-autoplace-on-node4",
+                    "nodeSelector": {"kubernetes.io/hostname": "node4"},
+                    "properties": [{"name": "AutoplaceTarget", "value": "no"}],
                 },
             ],
             "storageClasses": [
@@ -1104,6 +1113,8 @@ vmsingle = k8s.helm.v3.Release(
                                             "|kube_pod_container_resource_limits"
                                             "|kube_pod_container_status_last_terminated_reason"
                                             "|kube_node_status_condition"
+                                            # kubelet_version, for SystemUpgradeStalled.
+                                            "|kube_node_info"
                                             "|kube_pod_container_status_waiting_reason"
                                             "|kube_deployment_status_replicas_unavailable"
                                             "|kube_deployment_spec_replicas"
