@@ -7,7 +7,7 @@
 #   drbd_*                     -> drbd (drbd-reactor exporter on the satellites)
 #   kubelet_volume_stats_*     -> kubelet-resources
 #   node_zfs_*, node_filesystem_*, up{job="omv"} -> omv (node_exporter on the NAS)
-#   node_memory_*, node_pressure_*, node_vmstat_* -> pve (node_exporter on the hypervisors)
+#   node_memory_*, node_pressure_*, node_vmstat_*, up{job="pve"} -> pve (node_exporter on the hypervisors)
 #   zfs_vdev_*                   -> omv (textfile script on the NAS: scripts/omv-zfs-textfile.sh)
 #   volsync_*                  -> volsync
 #   vints_standin_*            -> vints-standin
@@ -114,7 +114,7 @@ groups:
       - alert: JobFailed
         # restic-check has its own rule above. SUC deletes and recreates its apply
         # jobs on every attempt (deadline, node reboot, re-roll), so a failed job
-        # here is churn, not news; SystemUpgradeStalled covers it.
+        # here is churn, not news; SystemUpgradeJobFailed covers it.
         expr: >-
           kube_job_status_failed{
             job_name!~"restic-check-.*",namespace!="system-upgrade"
@@ -126,14 +126,16 @@ groups:
           summary: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed"
 
       - alert: SystemUpgradeStalled
-        # Job status cannot separate a roll in progress from one that stopped, so
-        # watch the outcome instead: the channel-driven plans always converge on one
-        # kubelet version, and SUC stops processing a plan whose job blew its
-        # deadline until someone touches the spec. Two versions for 2h = stuck.
+        # Job status cannot separate a roll in progress from one that stopped, and
+        # elapsed time cannot either: the gate holds a node before cordon, so a
+        # healthy roll can sit still for hours. Watch progress instead: SUC's apply
+        # job is bounded, so counts that have not moved for 6h (gate 3h + drain 30m
+        # + upgrade, doubled) mean the plan stopped.
         expr: >-
           count by (kubelet_version) (kube_node_info)
+          == count by (kubelet_version) (kube_node_info offset 6h)
           and on () (count(count by (kubelet_version) (kube_node_info)) > 1)
-        for: 2h
+        for: 15m
         labels:
           severity: warning
         annotations:
@@ -141,9 +143,45 @@ groups:
             {{ $value }} nodes still run kubelet {{ $labels.kubelet_version }}
             while other nodes have moved on
           description: >-
-            A k3s roll has not converged. SUC deletes the failed apply job after
-            15m, so read the plan's message now: kubectl -n system-upgrade get
-            plans.
+            No node has changed kubelet version for 6h, so the roll has stopped.
+            Read the plan's message: kubectl -n system-upgrade get plans.
+
+      # What actually stopped the 2026-12-17 roll: the worker's apply job failed, the
+      # plan recorded JobFailed, and nothing re-triggered it for 23.7 hours. 30m
+      # skips a job that fails one pod attempt and then succeeds.
+      - alert: SystemUpgradeJobFailed
+        expr: kube_job_status_failed{namespace="system-upgrade"} > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job_name }} failed"
+          description: >-
+            The plan halts until it is re-triggered, and the node it targets stays
+            cordoned: kubectl -n system-upgrade get plans -o yaml.
+
+      # Firing for the whole life of an apply job (gate, drain, upgrade). kured reads
+      # this one through its Prometheus blocker to keep reboots out of a roll; the
+      # severity keeps it out of the phone.
+      - alert: SystemUpgradeRunning
+        expr: count(kube_pod_owner{namespace="system-upgrade",owner_kind="Job"}) > 0
+        for: 1m
+        labels:
+          severity: info
+        annotations:
+          summary: A k3s upgrade job is running
+
+      # A failed apply job uncordons nothing, so the node stays out of the pool.
+      - alert: NodeCordoned
+        expr: kube_node_spec_unschedulable == 1
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node {{ $labels.node }} is cordoned"
+          description: >-
+            Nothing schedules there; either a drain is stuck or an upgrade left it
+            behind.
 
       - alert: PVCPending
         # VolSync creates two PVCs per source that are not workload volumes: the
@@ -318,11 +356,28 @@ groups:
 
   - name: pve
     rules:
-      # Host pressure: iowait 79%/load 27 was invisible here on 2026-12-15.
+      # A wedged host stops answering its exporter, and every rule below goes blind
+      # with it; the guests it hosts keep running under that blind spot.
+      - alert: PveDown
+        expr: up{job="pve"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Hypervisor {{ $labels.instance }} is not scrapeable"
+          description: >-
+            node_exporter stopped answering, so host pressure, memory and swap
+            are unobserved until it returns.
+
+      # Host pressure: iowait 79%/load 27 was invisible here on 2026-12-15, so this
+      # has to fire on a real freeze. 30-60% is not one: pve2's steady state is
+      # 5-7%, a DRBD resync or boot 9-21%, its worst recorded hour 29%, while the
+      # 2026-12-09 collapse read io full 85%. 60% for 15m = three minutes in every
+      # five with every task blocked on disk, sustained, which only a freeze is.
       - alert: PveIoSaturated
         expr: >-
-          rate(node_pressure_io_stalled_seconds_total{job="pve"}[5m]) > 0.3
-        for: 5m
+          rate(node_pressure_io_stalled_seconds_total{job="pve"}[5m]) > 0.6
+        for: 15m
         labels:
           severity: warning
         annotations:

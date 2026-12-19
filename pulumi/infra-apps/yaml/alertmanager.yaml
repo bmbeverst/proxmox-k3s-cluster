@@ -14,6 +14,12 @@ route:
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 4h
+  routes:
+    # severity=info is a machine flag, not news for a human: SystemUpgradeRunning
+    # exists so kured can keep reboots out of an upgrade roll.
+    - matchers:
+        - severity="info"
+      receiver: blackhole
 
 receivers:
   - name: home-assistant
@@ -22,3 +28,4 @@ receivers:
       - url: http://home-assistant.home-assistant.svc.cluster.local/api/webhook/k3s-cluster-alerts
         # Firing only: a resolved push is noise you have to read to dismiss.
         send_resolved: false
+  - name: blackhole
