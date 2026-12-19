@@ -119,7 +119,7 @@ def _tune_suc_controller(
 
     props = args.props
     pod_spec = props["spec"]["template"]["spec"]
-    pod_spec["priorityClassName"] = "app-high"
+    pod_spec["priorityClassName"] = "app-low"
     for container in pod_spec.get("containers", []):
         container["resources"] = {
             "requests": {"cpu": "10m", "memory": "64Mi"},
@@ -172,8 +172,8 @@ server_plan = CustomResource(
         "postCompleteDelay": "1h",
         # One node's whole job must fit here: gate + drain + upgrade.
         "jobActiveDeadlineSecs": 14400,
-        # Must win the scheduling race on a node that is already full.
-        "priorityClassName": "app-high",
+        # Above default pods, below every app.
+        "priorityClassName": "app-low",
         "drain": {
             # Honour PDBs; a blocked eviction must fail loudly at 30m.
             "force": True,
@@ -228,7 +228,7 @@ agent_plan = CustomResource(
         "postCompleteDelay": "1h",
         # Gate 6h + drain + upgrade has to fit inside this.
         "jobActiveDeadlineSecs": 25200,
-        "priorityClassName": "app-high",
+        "priorityClassName": "app-low",
         "drain": {
             "force": True,
             "timeout": "30m",
