@@ -635,6 +635,8 @@ piraeus = k8s.helm.v3.Release(
                 {
                     "name": "satellite-pod",
                     "ipFamilies": ["IPv4"],
+                    # Dial IPv4 too: a v6 registration parked node2 OFFLINE.
+                    "properties": [{"name": "PrefNic", "value": "default-ipv4"}],
                     "podTemplate": {
                         "spec": {
                             "hostNetwork": True,
