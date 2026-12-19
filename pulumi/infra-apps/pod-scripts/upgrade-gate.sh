@@ -10,7 +10,7 @@ SELF_POD=${SYSTEM_UPGRADE_POD_NAME:-}
 GATE_SECS=${GATE_DEADLINE_SECS:-7200}
 EXPORTER_PORT=${DRBD_EXPORTER_PORT:-9942}
 PLAN=${CONTROL_PLANE_PLAN:-}
-PREPARE_RC=/tmp/prepare.rc
+WANT=${SYSTEM_UPGRADE_PLAN_LATEST_VERSION:-}
 
 START_AT=$(date +%s)
 DEADLINE_AT=$(( START_AT + GATE_SECS ))
@@ -22,22 +22,31 @@ fatal() { echo "[gate] ERROR: $*" >&2; exit 1; }
 
 control_plane_problem() {
     [ -n "$PLAN" ] || return 0
-    [ -s "$PREPARE_RC" ] || echo "waiting for $PLAN to finish"
+    [ -n "$WANT" ] || { echo "SYSTEM_UPGRADE_PLAN_LATEST_VERSION is unset"; return 0; }
+    if ! out=$($KUBECTL get nodes --selector='node-role.kubernetes.io/control-plane' \
+        -o jsonpath='{range .items[*]}{.status.nodeInfo.kubeletVersion}{"\n"}{end}'); then
+        echo "cannot list control-plane nodes"
+        return 0
+    fi
+    total=$(printf '%s\n' "$out" | grep -c .)
+    # kubelet reports v1.37.4+k3s1; the plan's latestVersion is v1.37.4-k3s1.
+    stale=$(printf '%s\n' "$out" | tr '+' '-' | grep -v -x -F "$WANT" | grep -c .)
+    [ "$total" -gt 0 ] || { echo "no control-plane nodes reported"; return 0; }
+    [ "$stale" -eq 0 ] || echo "$stale control-plane nodes still below $WANT"
 }
 
 drbd_problem() {
     # Nodes publish v4 and v6 InternalIPs; the exporter answers on v4.
-    ip=$($KUBECTL get node "$NODE_NAME" \
-        -o jsonpath='{range .status.addresses[?(@.type=="InternalIP")]}{.address}{"\n"}{end}' 2>&1 |
-        grep -v ':' | head -n1)
-    [ -n "$ip" ] || {
+    if ! ip=$($KUBECTL get node "$NODE_NAME" \
+        -o jsonpath='{range .status.addresses[?(@.type=="InternalIP")]}{.address}{"\n"}{end}' |
+        grep -v ':' | head -n1); then
         echo "cannot read an IPv4 address for node $NODE_NAME"
         return 0
-    }
-    metrics=$(wget -qO- "http://$ip:$EXPORTER_PORT/metrics" 2>&1) || {
+    fi
+    if ! metrics=$(wget -qO- "http://$ip:$EXPORTER_PORT/metrics"); then
         echo "drbd exporter on $ip:$EXPORTER_PORT is unreachable"
         return 0
-    }
+    fi
     printf '%s\n' "$metrics" | grep -q '^drbd_version' || {
         echo "drbd exporter on $ip:$EXPORTER_PORT reports nothing"
         return 0
@@ -53,10 +62,10 @@ drbd_problem() {
 }
 
 nodes_problem() {
-    out=$($KUBECTL get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.spec.unschedulable}{"|"}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' 2>&1) || {
+    if ! out=$($KUBECTL get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.spec.unschedulable}{"|"}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'); then
         echo "cannot list nodes"
         return 0
-    }
+    fi
     printf '%s\n' "$out" | awk -F'|' -v self="$NODE_NAME" '
         $1 == self { next }
         $2 == "true" { out = out "node " $1 " is cordoned; " }
@@ -67,27 +76,18 @@ nodes_problem() {
 
 jobs_problem() {
     # job-name marks apply pods only; this gate runs in one, so skip self.
-    pods=$($KUBECTL -n system-upgrade get pods -l job-name --field-selector=status.phase=Running \
-        -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>&1) || {
+    if ! pods=$($KUBECTL -n system-upgrade get pods -l job-name --field-selector=status.phase=Running \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}'); then
         echo "cannot list apply pods"
         return 0
-    }
+    fi
     printf '%s\n' "$pods" | grep -v -x -F "$SELF_POD" | grep -q . &&
         echo "another node's apply job is running"
 }
 
-# Stock upstream wait for the control-plane plan, run in the background.
-if [ -n "$PLAN" ]; then
-    ( /bin/upgrade.sh prepare "$PLAN" >&2; echo $? > "$PREPARE_RC" ) &
-    info "waiting for $PLAN, then for this node's DRBD to settle"
-else
-    info "waiting for this node's DRBD to settle"
-fi
+info "gate starting on $NODE_NAME"
 
 while :; do
-    if [ -s "$PREPARE_RC" ] && [ "$(cat "$PREPARE_RC")" != 0 ]; then
-        fatal "upgrade.sh prepare $PLAN exited $(cat "$PREPARE_RC")"
-    fi
     reason=$(control_plane_problem)
     [ -z "$reason" ] && reason=$(drbd_problem)
     [ -z "$reason" ] && reason=$(nodes_problem)
