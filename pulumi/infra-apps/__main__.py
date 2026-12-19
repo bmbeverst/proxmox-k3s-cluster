@@ -22,9 +22,7 @@ with open(os.path.join(os.path.dirname(__file__), "..", "Chart.yaml")) as f:
     _chart_deps = {d["name"]: d for d in yaml.safe_load(f)["dependencies"]}
 
 
-# Alerting config lives in yaml/ beside this file so it ships with the stack: PKO
-# applies it from git, so changing a rule needs no image rebuild and no hand-applied
-# ConfigMap.
+# Rules ship with the stack: PKO applies them from git, no image rebuild.
 def _load_alerting_file(name):
     with open(os.path.join(os.path.dirname(__file__), "yaml", name)) as f:
         return yaml.safe_load(f)
@@ -34,8 +32,7 @@ ALERT_RULES = _load_alerting_file("alert-rules.yaml")
 ALERTMANAGER_CONFIG = _load_alerting_file("alertmanager.yaml")
 
 
-# Pod-side scripts live in pod-scripts/ and are read at run time, so the file stays
-# static and varying values arrive as container env vars.
+# Pod-side scripts are read at run time; varying values arrive as env vars.
 def _pod_script(name):
     with open(os.path.join(os.path.dirname(__file__), "pod-scripts", name)) as f:
         return f.read()
@@ -44,8 +41,7 @@ def _pod_script(name):
 UPGRADE_GATE = _pod_script("upgrade-gate.sh")
 
 
-# PriorityClasses for preemption; created first because the workloads below name
-# them (a pod whose class is missing is rejected at admission).
+# PriorityClasses first: the workloads below name them at admission.
 PRIORITY_CLASSES = [
     k8s.scheduling.v1.PriorityClass(
         name,
@@ -114,9 +110,7 @@ suc_crd = k8s.yaml.v2.ConfigFile(
 )
 
 
-# Keep a failed apply job long enough to alert on: the 2026-12-18 restart lost the
-# job that had been failing since the previous morning, and nothing re-triggered the
-# plan. BestEffort today, so give it requests and a class of its own.
+# Keep failed apply jobs 24h; give the controller requests and a class.
 def _tune_suc_controller(
     args: pulumi.ResourceTransformArgs,
 ) -> Optional[pulumi.ResourceTransformResult]:
@@ -174,16 +168,14 @@ server_plan = CustomResource(
     spec={
         "concurrency": 1,
         "cordon": True,
-        # The gate below holds the node before it is cordoned; this delay is extra
-        # safety margin on top of it, spent rescheduling the pods it evicted.
+        # Margin on top of the gate, spent rescheduling evicted pods.
         "postCompleteDelay": "1h",
         # One node's whole job must fit here: gate + drain + upgrade.
         "jobActiveDeadlineSecs": 14400,
         # Must win the scheduling race on a node that is already full.
         "priorityClassName": "app-high",
         "drain": {
-            # Force-delete pods with no controller, but honour PDBs: a blocked
-            # eviction has to stall loudly instead of being bypassed.
+            # Honour PDBs; a blocked eviction must fail loudly at 30m.
             "force": True,
             "timeout": "30m",
             "skipWaitForDeleteTimeout": 60,
@@ -229,13 +221,12 @@ agent_plan = CustomResource(
         "namespace": "system-upgrade",
     },
     spec={
-        # Agent plan: worker nodes only, same gate and bound as the server plan.
+        # Workers only; same gate and bounds as the server plan.
         "concurrency": 1,
         "cordon": True,
         # Deliberate margin on top of the gate, as on the server plan.
         "postCompleteDelay": "1h",
-        # The gate also waits out the whole server-plan roll, so its own deadline
-        # (6h) plus drain and upgrade has to fit inside this one.
+        # Gate 6h + drain + upgrade has to fit inside this.
         "jobActiveDeadlineSecs": 25200,
         "priorityClassName": "app-high",
         "drain": {
@@ -243,8 +234,7 @@ agent_plan = CustomResource(
             "timeout": "30m",
             "skipWaitForDeleteTimeout": 60,
         },
-        # A plan has one prepare container, so the gate runs the stock control-plane
-        # wait itself (CONTROL_PLANE_PLAN) before its own checks.
+        # One prepare container: the gate runs the server-plan wait itself.
         "prepare": {
             "image": "rancher/k3s-upgrade",
             "command": ["/bin/sh", "-c", UPGRADE_GATE],
@@ -282,9 +272,7 @@ kured = k8s.helm.v3.Release(
             repo=_chart_deps["kured"]["repository"],
         ),
         values={
-            # Must be declared: the live DaemonSet tolerates these, but the chart default is [].
-            # Without them (e.g. after a chart bump re-renders this release) kured stops covering
-            # node1/2/4 and staged Flatcar updates there would never be rebooted.
+            # Chart default is []; without these kured never covers node1/2/4.
             "tolerations": [
                 {
                     "key": "node-role.kubernetes.io/control-plane",
@@ -308,9 +296,7 @@ kured = k8s.helm.v3.Release(
                     '[ -n "$P" ] || exit 1; '
                     "O=$(nsenter -m/proc/$P/ns/mnt -n/proc/$P/ns/net -- "
                     "/usr/sbin/drbdadm status 2>/dev/null) || exit 1; "
-                    # DRBD 9 prints replication:/peer-disk: rather than connection:,
-                    # so a resync shows up only there. Diskless is a normal state on
-                    # a node whose copy is a tiebreaker, so it is not in the list.
+                    # DRBD 9 reports replication:/peer-disk:; Diskless is a normal tiebreaker state.
                     'printf %s "$O" | grep -qE '
                     '"disk:(Inconsistent|Outdated|DUnknown|Failed|Attaching|Detaching'
                     "|Negotiating)|replication:(Sync|Verify|Paused|Ahead|Behind|WF)"
@@ -323,15 +309,13 @@ kured = k8s.helm.v3.Release(
             "configuration": {
                 # One node at a time (etcd quorum).
                 "concurrency": 1,
-                # period is the sentinel check interval; the lock delay is the real
-                # spacing (30m produced 44-77m gaps).
+                # The lock delay is the real spacing (30m gave 44-77m gaps).
                 "period": "1h",
                 "lockReleaseDelay": "2h",
                 # Abort drain after 10m, kured retries.
                 "drainTimeout": "10m",
                 "skipWaitForDeleteTimeout": 60,
-                # Interlock with SUC: two nodes down at once costs etcd quorum. kured's
-                # pod selector is node-local, so read the cluster-wide roll flag instead.
+                # kured's pod selector is node-local, so read the cluster-wide roll flag.
                 "prometheusUrl": "http://vmalert.monitoring:8880",
                 "alertFilterRegexp": "^SystemUpgradeRunning$",
                 "alertFilterMatchOnly": True,
@@ -371,9 +355,7 @@ kube_vip = k8s.helm.v3.Release(
                 "vip_arp": "true",
                 "vip_subnet": "32",
                 "cp_enable": "true",
-                # API VIP only. Service VIPs belong to the worker instance (kube_vip_lb):
-                # with this left true the CP wins the per-service leases, which loses client
-                # IPs and breaks externalTrafficPolicy: Local services (vints) on a CP reboot.
+                # CP instance keeps the API VIP only; service VIPs belong to the worker.
                 "svc_enable": "false",
                 "svc_election": "true",
                 "vip_leaderelection": "true",
@@ -571,10 +553,7 @@ piraeus = k8s.helm.v3.Release(
                         "value": "50",
                     },
                 ],
-                # Satellites must run on every node: each volume's third quorum vote (a diskless
-                # replica) lives on a control plane today, and LINSTOR may place one anywhere.
-                # Declared explicitly so a future re-render can't drop it and silently remove
-                # the tiebreakers from the control planes.
+                # Satellites run everywhere: the third quorum vote lives on a CP today.
                 "tolerations": [{"operator": "Exists"}],
                 "controller": {
                     "podTemplate": {
@@ -651,11 +630,8 @@ piraeus = k8s.helm.v3.Release(
                 },
             },
             "linstorSatelliteConfigurations": [
-                # Every node runs the same satellite pod, control-plane included:
-                # the CP nodes are the diskless quorum tiebreakers.
-                # IPv4 only: these nodes are dual-stack, and left unset the controller
-                # registers whichever address came first. On 2026-12-19 node2 and
-                # node4 had registered their 2002:... addresses and sat OFFLINE.
+                # Every node runs the satellite pod; CP nodes are diskless tiebreakers.
+                # IPv4 only: node2 and node4 registered their IPv6 address and sat OFFLINE.
                 {
                     "name": "satellite-pod",
                     "ipFamilies": ["IPv4"],
@@ -729,9 +705,7 @@ piraeus = k8s.helm.v3.Release(
                         },
                     ],
                 },
-                # node4 shares pve2's single spinning disk with node6: a tiebreaker there dies in
-                # the same stall as node6's replica and takes 2 of 3 votes with it. Voters stay on
-                # node1/node2 (pve), one hypervisor away from both copies.
+                # node4 shares pve2's spindle with node6, so voters stay on node1/node2.
                 {
                     "name": "no-autoplace-on-node4",
                     "ipFamilies": ["IPv4"],
@@ -950,9 +924,7 @@ traefik_default_tls = CustomResource(
     opts=ResourceOptions(depends_on=[wildcard_cert]),
 )
 
-# The router answers SERVFAIL instead of NXDOMAIN, and musl treats that as fatal for
-# the `search lenatin.org` suffix every hostNetwork pod inherits, so forward this zone
-# to public resolvers. mqtt.lenatin.org has no public record: pin it to the broker VIP.
+# musl treats SERVFAIL as fatal, so pin mqtt.lenatin.org to the broker VIP.
 MOSQUITTO_TLS_HOST = "mqtt.lenatin.org"
 MOSQUITTO_LB_IP = "10.10.1.64"  # owned by my-apps/homeassistant.py
 LAN_DNS_DOMAIN = "lenatin.org"
@@ -1196,8 +1168,7 @@ vmsingle = k8s.helm.v3.Release(
                                             "|kube_pod_container_resource_limits"
                                             "|kube_pod_container_status_last_terminated_reason"
                                             "|kube_node_status_condition"
-                                            # kubelet_version, for SystemUpgradeStalled,
-                                            # and the cordon flag a failed job leaves behind.
+                                            # kubelet_version for SystemUpgradeStalled; the cordon flag for NodeCordoned.
                                             "|kube_node_info"
                                             "|kube_node_spec_unschedulable"
                                             "|kube_pod_container_status_waiting_reason"
@@ -1243,9 +1214,7 @@ vmsingle = k8s.helm.v3.Release(
                                     },
                                 ],
                             },
-                            # Immich: API (8081) and worker (8082) metrics. The
-                            # API pod only exists while awake; the worker is
-                            # the target that must always be scrapeable.
+                            # Immich: API (8081) and worker (8082); the worker is always up.
                             {
                                 "job_name": "immich-metrics",
                                 "kubernetes_sd_configs": [

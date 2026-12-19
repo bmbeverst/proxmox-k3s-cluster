@@ -1,19 +1,7 @@
 #!/bin/sh
-# Prepare-container gate for the k3s Plans. prepare runs before cordon and drain,
-# so a waiting gate disturbs nothing. It opens when this node can leave without
-# costing availability:
-#   * the control plane is already on the target version (agent plan only),
-#   * every DRBD resource this node knows is Connected, in sync and not suspended,
-#   * no other node is cordoned or NotReady (a second drain can cost etcd quorum;
-#     kured cordons before it reboots, so this covers a reboot in progress),
-#   * no other apply job is running.
-# It fails loudly after GATE_DEADLINE_SECS rather than waiting forever: SUC then
-# marks the job failed and the plan stops, which SystemUpgradeJobFailed reports.
-# Nothing is cordoned on this path, because prepare runs before the drain.
-#
-# The apply pod is privileged with hostPID/hostNetwork, and the node's own
-# drbd-reactor exporter answers on the node IP (job="drbd" scrapes the same port).
-# SUC injects SYSTEM_UPGRADE_NODE_NAME (spec.nodeName) into every container.
+# Prepare-container gate for the k3s Plans: opens when this node can leave safely.
+# Waits on: control-plane version, this node's DRBD, other nodes' cordon state, other jobs.
+# Fails loudly after GATE_DEADLINE_SECS instead of waiting forever. Pod is hostNetwork.
 set -u
 
 KUBECTL="/opt/k3s kubectl"
@@ -38,8 +26,7 @@ control_plane_problem() {
 }
 
 drbd_problem() {
-    # The nodes publish both an IPv4 and an IPv6 InternalIP; the exporter (and the
-    # drbd scrape job) answer on the IPv4 one.
+    # Nodes publish v4 and v6 InternalIPs; the exporter answers on v4.
     ip=$($KUBECTL get node "$NODE_NAME" \
         -o jsonpath='{range .status.addresses[?(@.type=="InternalIP")]}{.address}{"\n"}{end}' 2>&1 |
         grep -v ':' | head -n1)
@@ -79,20 +66,17 @@ nodes_problem() {
 }
 
 jobs_problem() {
-    # job-name is set by Kubernetes on apply pods only: the controller pod runs in
-    # this namespace too and would otherwise look like an upgrade in progress.
+    # job-name marks apply pods only; this gate runs in one, so skip self.
     pods=$($KUBECTL -n system-upgrade get pods -l job-name --field-selector=status.phase=Running \
         -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>&1) || {
         echo "cannot list apply pods"
         return 0
     }
-    # This gate runs inside one of them; count only the others.
     printf '%s\n' "$pods" | grep -v -x -F "$SELF_POD" | grep -q . &&
         echo "another node's apply job is running"
 }
 
-# Stock upstream wait for the control-plane plan, kept as-is so its logic cannot
-# drift; the loop below only needs to know when it finished and how.
+# Stock upstream wait for the control-plane plan, run in the background.
 if [ -n "$PLAN" ]; then
     ( /bin/upgrade.sh prepare "$PLAN" >&2; echo $? > "$PREPARE_RC" ) &
     info "waiting for $PLAN, then for this node's DRBD to settle"

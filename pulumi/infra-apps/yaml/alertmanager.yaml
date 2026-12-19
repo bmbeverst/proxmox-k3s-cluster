@@ -1,8 +1,5 @@
-# Alertmanager routing. `__main__.py` loads this file into `alertmanager.config`,
-# which the chart turns into the `alertmanager-config` Secret.
-#
-# One receiver: Home Assistant. HA owns delivery (ntfy to the phone) and holds the
-# webhook id, so adding a channel means editing HA, not redeploying this stack.
+# Alertmanager routing, loaded by __main__.py as alertmanager.config.
+# Everything goes to Home Assistant, which owns delivery (ntfy) and the webhook id.
 global:
   resolve_timeout: 5m
 
@@ -15,8 +12,7 @@ route:
   group_interval: 5m
   repeat_interval: 4h
   routes:
-    # severity=info is a machine flag, not news for a human: SystemUpgradeRunning
-    # exists so kured can keep reboots out of an upgrade roll.
+    # severity=info never reaches the phone; SystemUpgradeRunning exists for kured.
     - matchers:
         - severity="info"
       receiver: blackhole
