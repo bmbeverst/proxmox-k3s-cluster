@@ -653,8 +653,12 @@ piraeus = k8s.helm.v3.Release(
             "linstorSatelliteConfigurations": [
                 # Every node runs the same satellite pod, control-plane included:
                 # the CP nodes are the diskless quorum tiebreakers.
+                # IPv4 only: these nodes are dual-stack, and left unset the controller
+                # registers whichever address came first. On 2026-12-19 node2 and
+                # node4 had registered their 2002:... addresses and sat OFFLINE.
                 {
                     "name": "satellite-pod",
+                    "ipFamilies": ["IPv4"],
                     "podTemplate": {
                         "spec": {
                             "hostNetwork": True,
@@ -700,6 +704,7 @@ piraeus = k8s.helm.v3.Release(
                 # autoplacer can only put a diskless tiebreaker there.
                 {
                     "name": "storage-pool",
+                    "ipFamilies": ["IPv4"],
                     "nodeAffinity": {
                         "nodeSelectorTerms": [
                             {
@@ -729,6 +734,7 @@ piraeus = k8s.helm.v3.Release(
                 # node1/node2 (pve), one hypervisor away from both copies.
                 {
                     "name": "no-autoplace-on-node4",
+                    "ipFamilies": ["IPv4"],
                     "nodeSelector": {"kubernetes.io/hostname": "node4"},
                     "properties": [{"name": "AutoplaceTarget", "value": "no"}],
                 },
