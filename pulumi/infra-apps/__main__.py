@@ -34,6 +34,34 @@ ALERT_RULES = _load_alerting_file("alert-rules.yaml")
 ALERTMANAGER_CONFIG = _load_alerting_file("alertmanager.yaml")
 
 
+# Pod-side scripts live in pod-scripts/ and are read at run time, so the file stays
+# static and varying values arrive as container env vars.
+def _pod_script(name):
+    with open(os.path.join(os.path.dirname(__file__), "pod-scripts", name)) as f:
+        return f.read()
+
+
+UPGRADE_GATE = _pod_script("upgrade-gate.sh")
+
+
+# PriorityClasses for preemption; created first because the workloads below name
+# them (a pod whose class is missing is rejected at admission).
+PRIORITY_CLASSES = [
+    k8s.scheduling.v1.PriorityClass(
+        name,
+        metadata={"name": name},
+        value=int(value),
+        global_default=False,
+        preemption_policy="PreemptLowerPriority",
+    )
+    for name, value in [
+        ("app-high", "1000000"),
+        ("app-medium", "100000"),
+        ("app-low", "10000"),
+    ]
+]
+
+
 # Add the flatcar-specific SSL paths
 def _fix_suc_ssl_paths(
     args: pulumi.ResourceTransformArgs,
@@ -85,12 +113,40 @@ suc_crd = k8s.yaml.v2.ConfigFile(
     file=f"https://github.com/rancher/system-upgrade-controller/releases/download/{SUC_VERSION}/crd.yaml",
 )
 
+
+# Keep a failed apply job long enough to alert on: the 2026-12-18 restart lost the
+# job that had been failing since the previous morning, and nothing re-triggered the
+# plan. BestEffort today, so give it requests and a class of its own.
+def _tune_suc_controller(
+    args: pulumi.ResourceTransformArgs,
+) -> Optional[pulumi.ResourceTransformResult]:
+    if args.type_ != "kubernetes:apps/v1:Deployment":
+        return None
+
+    props = args.props
+    pod_spec = props["spec"]["template"]["spec"]
+    pod_spec["priorityClassName"] = "app-high"
+    for container in pod_spec.get("containers", []):
+        container["resources"] = {
+            "requests": {"cpu": "10m", "memory": "64Mi"},
+            "limits": {"memory": "256Mi"},
+        }
+        container.setdefault("env", []).append(
+            {
+                "name": "SYSTEM_UPGRADE_JOB_TTL_SECONDS_AFTER_FINISH",
+                "value": "86400",
+            }
+        )
+
+    return pulumi.ResourceTransformResult(props=props, opts=args.opts)
+
+
 suc = k8s.yaml.v2.ConfigFile(
     "system-upgrade-controller",
     file=f"https://github.com/rancher/system-upgrade-controller/releases/download/{SUC_VERSION}/system-upgrade-controller.yaml",
     opts=pulumi.ResourceOptions(
-        depends_on=[suc_crd],
-        transforms=[_fix_suc_ssl_paths],
+        depends_on=[suc_crd, *PRIORITY_CLASSES],
+        transforms=[_fix_suc_ssl_paths, _tune_suc_controller],
     ),
 )
 
@@ -118,14 +174,25 @@ server_plan = CustomResource(
     spec={
         "concurrency": 1,
         "cordon": True,
-        "postCompleteDelay": "300s",
-        # Drain pods before k3s restart.
+        # The gate below holds the node before it is cordoned; this delay only gives
+        # the workloads it evicted time to reschedule somewhere else.
+        "postCompleteDelay": "5m",
+        # One node's whole job must fit here: gate + drain + upgrade.
+        "jobActiveDeadlineSecs": 14400,
+        # Must win the scheduling race on a node that is already full.
+        "priorityClassName": "app-high",
         "drain": {
-            # Force-delete pods on drain.
+            # Force-delete pods with no controller, but honour PDBs: a blocked
+            # eviction has to stall loudly instead of being bypassed.
             "force": True,
-            # Delete pods if PDB blocks drain.
-            "disableEviction": True,
+            "timeout": "30m",
             "skipWaitForDeleteTimeout": 60,
+        },
+        # Runs before cordon and drain, so a waiting gate disturbs nothing.
+        "prepare": {
+            "image": "rancher/k3s-upgrade",
+            "command": ["/bin/sh", "-c", UPGRADE_GATE],
+            "envs": [{"name": "GATE_DEADLINE_SECS", "value": "10800"}],
         },
         "nodeSelector": {
             "matchExpressions": [
@@ -162,14 +229,28 @@ agent_plan = CustomResource(
         "namespace": "system-upgrade",
     },
     spec={
-        # Agent plan: worker nodes only.
+        # Agent plan: worker nodes only, same gate and bound as the server plan.
         "concurrency": 1,
         "cordon": True,
-        "postCompleteDelay": "300s",
+        "postCompleteDelay": "5m",
+        # The gate also waits out the whole server-plan roll, so its own deadline
+        # (6h) plus drain and upgrade has to fit inside this one.
+        "jobActiveDeadlineSecs": 25200,
+        "priorityClassName": "app-high",
         "drain": {
             "force": True,
-            "disableEviction": True,
+            "timeout": "30m",
             "skipWaitForDeleteTimeout": 60,
+        },
+        # A plan has one prepare container, so the gate runs the stock control-plane
+        # wait itself (CONTROL_PLANE_PLAN) before its own checks.
+        "prepare": {
+            "image": "rancher/k3s-upgrade",
+            "command": ["/bin/sh", "-c", UPGRADE_GATE],
+            "envs": [
+                {"name": "CONTROL_PLANE_PLAN", "value": "server-plan"},
+                {"name": "GATE_DEADLINE_SECS", "value": "21600"},
+            ],
         },
         "nodeSelector": {
             "matchExpressions": [
@@ -180,10 +261,6 @@ agent_plan = CustomResource(
             ],
         },
         "serviceAccountName": "system-upgrade",
-        "prepare": {
-            "image": "rancher/k3s-upgrade",
-            "args": ["prepare", "server-plan"],
-        },
         "upgrade": {
             "image": "rancher/k3s-upgrade",
         },
@@ -245,26 +322,18 @@ kured = k8s.helm.v3.Release(
                 # Abort drain after 10m, kured retries.
                 "drainTimeout": "10m",
                 "skipWaitForDeleteTimeout": 60,
+                # Interlock with SUC: two nodes down at once costs etcd quorum. kured's
+                # pod selector is node-local, so read the cluster-wide roll flag instead.
+                "prometheusUrl": "http://vmalert.monitoring:8880",
+                "alertFilterRegexp": "^SystemUpgradeRunning$",
+                "alertFilterMatchOnly": True,
+                "alertFiringOnly": True,
             },
         },
         timeout=600,
     ),
 )
 
-
-# PriorityClasses for preemption.
-for _pc_name, _pc_value in [
-    ("app-high", "1000000"),
-    ("app-medium", "100000"),
-    ("app-low", "10000"),
-]:
-    k8s.scheduling.v1.PriorityClass(
-        _pc_name,
-        metadata={"name": _pc_name},
-        value=int(_pc_value),
-        global_default=False,
-        preemption_policy="PreemptLowerPriority",
-    )
 
 # kube-vip: HA control plane and Service LoadBalancer support.
 kube_vip = k8s.helm.v3.Release(
@@ -1113,8 +1182,10 @@ vmsingle = k8s.helm.v3.Release(
                                             "|kube_pod_container_resource_limits"
                                             "|kube_pod_container_status_last_terminated_reason"
                                             "|kube_node_status_condition"
-                                            # kubelet_version, for SystemUpgradeStalled.
+                                            # kubelet_version, for SystemUpgradeStalled,
+                                            # and the cordon flag a failed job leaves behind.
                                             "|kube_node_info"
+                                            "|kube_node_spec_unschedulable"
                                             "|kube_pod_container_status_waiting_reason"
                                             "|kube_deployment_status_replicas_unavailable"
                                             "|kube_deployment_spec_replicas"
