@@ -174,9 +174,9 @@ server_plan = CustomResource(
     spec={
         "concurrency": 1,
         "cordon": True,
-        # The gate below holds the node before it is cordoned; this delay only gives
-        # the workloads it evicted time to reschedule somewhere else.
-        "postCompleteDelay": "5m",
+        # The gate below holds the node before it is cordoned; this delay is extra
+        # safety margin on top of it, spent rescheduling the pods it evicted.
+        "postCompleteDelay": "1h",
         # One node's whole job must fit here: gate + drain + upgrade.
         "jobActiveDeadlineSecs": 14400,
         # Must win the scheduling race on a node that is already full.
@@ -232,7 +232,8 @@ agent_plan = CustomResource(
         # Agent plan: worker nodes only, same gate and bound as the server plan.
         "concurrency": 1,
         "cordon": True,
-        "postCompleteDelay": "5m",
+        # Deliberate margin on top of the gate, as on the server plan.
+        "postCompleteDelay": "1h",
         # The gate also waits out the whole server-plan roll, so its own deadline
         # (6h) plus drain and upgrade has to fit inside this one.
         "jobActiveDeadlineSecs": 25200,
