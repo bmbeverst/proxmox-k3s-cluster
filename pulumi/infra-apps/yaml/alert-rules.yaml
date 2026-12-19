@@ -348,6 +348,44 @@ groups:
           description: >-
             Guest memory has been pushed to swap. On pve2 swap is a zvol on the
             spinning pool, so this is also an I/O storm.
+  - name: linstor
+    rules:
+      - alert: LinstorNodeOffline
+        expr: >-
+          linstor_node_state{job="linstor-controller",nodetype="SATELLITE"} == 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "LINSTOR node {{ $labels.node }} is OFFLINE to the controller"
+          description: >-
+            The satellite pod can be Running while the controller cannot reach it,
+            which hides that node's replicas from LINSTOR: kubectl -n
+            piraeus-datastore exec deploy/linstor-controller -c linstor-controller
+            -- linstor node list.
+
+      - alert: LinstorNodeNotOnline
+        expr: >-
+          linstor_node_state{job="linstor-controller",nodetype="SATELLITE"} > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LINSTOR node {{ $labels.node }} is in state {{ $value }}"
+          description: >-
+            Not ONLINE: 3 VERSION_MISMATCH, 4 FULL_SYNC_FAILED, 5
+            AUTHENTICATION_ERROR, 7 HOSTNAME_MISMATCH, 10 NO_STLT_CONN, 11
+            MISSING_EXT_TOOLS, 12 DUPLICATE_UNAME.
+
+      - alert: LinstorMetricsAbsent
+        expr: absent(linstor_node_state{job="linstor-controller"})
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: LINSTOR controller metrics are not being scraped
+          description: Node state cannot be judged while the controller is unobserved.
+
   - name: omv
     rules:
       - alert: OMVDown

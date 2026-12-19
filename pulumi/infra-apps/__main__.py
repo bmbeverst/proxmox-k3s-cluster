@@ -1365,6 +1365,25 @@ vmsingle = k8s.helm.v3.Release(
                                     },
                                 ],
                             },
+                            # LINSTOR controller: satellite state, which the pods hide.
+                            {
+                                "job_name": "linstor-controller",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "endpoints",
+                                        "namespaces": {"names": ["piraeus-datastore"]},
+                                    }
+                                ],
+                                "relabel_configs": [
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_service_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "linstor-controller",
+                                    },
+                                ],
+                            },
                             # drbd-reactor: the only source of suspended-volume state.
                             {
                                 "job_name": "drbd",
