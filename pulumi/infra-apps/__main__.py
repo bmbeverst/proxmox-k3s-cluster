@@ -307,8 +307,15 @@ kured = k8s.helm.v3.Release(
                     '[ -n "$P" ] || exit 1; '
                     "O=$(nsenter -m/proc/$P/ns/mnt -n/proc/$P/ns/net -- "
                     "/usr/sbin/drbdadm status 2>/dev/null) || exit 1; "
-                    'printf %s "$O" | grep -qE "connection:(StandAlone|Connecting'
-                    '|Disconnecting|WFConnection)|disk:(Inconsistent|Outdated)" && exit 1; '
+                    # DRBD 9 prints replication:/peer-disk: rather than connection:,
+                    # so a resync shows up only there. Diskless is a normal state on
+                    # a node whose copy is a tiebreaker, so it is not in the list.
+                    'printf %s "$O" | grep -qE '
+                    '"disk:(Inconsistent|Outdated|DUnknown|Failed|Attaching|Detaching'
+                    "|Negotiating)|replication:(Sync|Verify|Paused|Ahead|Behind|WF)"
+                    "|connection:(StandAlone|Connecting|Disconnecting|WFConnection"
+                    '|BrokenPipe|NetworkFailure|Timeout|ProtocolError|Unconnected|TearDown)" '
+                    "&& exit 1; "
                     "exit 0'"
                 ),
             },
