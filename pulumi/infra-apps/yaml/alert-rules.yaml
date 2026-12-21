@@ -160,6 +160,17 @@ groups:
             PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is not bound
           description: Nothing can mount it, so whatever needs it stays stuck.
 
+      - alert: RenovatePodPending
+        expr: kube_pod_status_phase{namespace="renovate",phase="Pending"} == 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: Renovate has not started; the cache PV's node is probably gone
+          description: >-
+            Its local-path PV is pinned to a missing node: kubectl -n renovate
+            delete pvc renovate-cache.
+
       - alert: PodRestarting
         expr: >-
           (kube_pod_container_status_restarts_total

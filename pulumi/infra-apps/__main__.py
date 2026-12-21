@@ -1,4 +1,4 @@
-"""Cluster infra: SUC, kube-vip, LINSTOR, cert-manager, monitoring."""
+"""Cluster infra: SUC, kube-vip, LINSTOR, cert-manager, monitoring, Renovate."""
 
 import os
 import urllib.request
@@ -6,6 +6,7 @@ from typing import Optional
 
 import pulumi
 import pulumi_kubernetes as k8s
+import renovate
 import yaml
 from pulumi import ResourceOptions
 from pulumi_kubernetes.apiextensions import CustomResource
@@ -1642,3 +1643,6 @@ subnet_router = CustomResource(
     },
     opts=ResourceOptions(depends_on=[tailscale_operator]),
 )
+
+# Dependency bot; independent of everything above.
+renovate.register()

@@ -10,3 +10,4 @@
 - wildcard `*.lenatin.org` certificate + Traefik default TLSStore
 - CoreDNS override resolving `mqtt.lenatin.org` to the Mosquitto LAN VIP (the
   broker cert's only SAN has no public record)
+- renovate (self-hosted dependency bot, every 12 hours)
