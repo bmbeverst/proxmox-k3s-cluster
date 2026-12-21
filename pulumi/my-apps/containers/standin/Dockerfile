@@ -2,7 +2,7 @@
 # is scaled to zero. Pure stdlib, so the only upgrade surface is the base image.
 
 # renovate: datasource=docker depName=python
-ARG PYTHON_TAG=3.13-slim
+ARG PYTHON_TAG=3.15-slim
 
 FROM python:${PYTHON_TAG}
 # APT_REFRESH is stamped weekly by CI: max ~7 days of apt security lag.
