@@ -150,7 +150,7 @@ groups:
       - alert: PVCPending
         expr: >-
           kube_persistentvolumeclaim_status_phase{
-            phase="Pending",persistentvolumeclaim!~"volsync-.*"
+            phase="Pending",persistentvolumeclaim!~"volsync-.*|renovate-cache"
           } == 1
         for: 15m
         labels:
