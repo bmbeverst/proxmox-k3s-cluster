@@ -41,8 +41,8 @@ INTERCEPTOR_SELECTOR = {
     "app.kubernetes.io/component": "interceptor",
     "app.kubernetes.io/name": "http-add-on",
 }
-# Idle time before the pod is removed: one hour.
-PASEO_SCALEDOWN_SECONDS = 3600
+# Idle time before the pod is removed: two hours.
+PASEO_SCALEDOWN_SECONDS = 7200
 
 # Repos cloned into workspace PVC.
 PASEO_REPOS = [
@@ -549,7 +549,7 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace, paseo]),
     )
 
-    # Request-driven scaling: 0 replicas after an hour idle.
+    # Request-driven scaling: 0 replicas after two hours idle.
     paseo_scaledobject = CustomResource(
         "paseo-scaledobject",
         api_version="keda.sh/v1alpha1",
