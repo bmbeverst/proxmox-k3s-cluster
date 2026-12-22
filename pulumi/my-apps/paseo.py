@@ -61,6 +61,9 @@ PASEO_HOME_DIR = "/home/paseo"
 # Entrypoint copies to providers.json.
 PASEO_CLINE_SEED_PATH = "/etc/paseo-secrets/cline-providers.json"
 
+# ClinePass subscription model; `deepseek/*` ids bill Cline credits instead.
+PASEO_DEFAULT_MODEL = "cline-pass/deepseek-v4.1-flash"
+
 # Image `paseo` uid/gid.
 PASEO_UID = 1000
 # Init chown target.
@@ -326,6 +329,15 @@ def register(namespace):
                                 {
                                     "name": "CLINE_PROVIDERS_SEED",
                                     "value": PASEO_CLINE_SEED_PATH,
+                                },
+                                {
+                                    "name": "CLINE_DEFAULT_MODEL",
+                                    "value": PASEO_DEFAULT_MODEL,
+                                },
+                                # ACP sessions default to `cline` (usage billing); pin the subscription.
+                                {
+                                    "name": "CLINE_PROVIDER",
+                                    "value": "cline-pass",
                                 },
                                 # DNS-rebinding guard: the hostname route is not a default.
                                 {"name": "PASEO_ALLOWED_HOSTS", "value": PASEO_HOST},
