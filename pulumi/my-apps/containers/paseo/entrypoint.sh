@@ -42,11 +42,12 @@ if [ -f "$LLMS_MODELS" ]; then
     .map((e) => ({ id: e.id, label: e.name || e.id }));
   if (list.length === 0) { console.error("no models under " + prefix); process.exit(1); }
   if (process.argv[3] && !list.some((e) => e.id === process.argv[3])) {
-    list.push({ id: process.argv[3], label: process.argv[3].slice(prefix.length) });
+    console.error("WARN: default " + process.argv[3] + " is not in the " + process.argv[2] + " catalog");
+    list.push({ id: process.argv[3], label: process.argv[3].split("/").pop() });
   }
   for (const entry of list) if (entry.id === process.argv[3]) entry.isDefault = true;
   console.log(JSON.stringify(list));
-' "$LLMS_MODELS" "$MODEL_PROVIDER" "$DEFAULT_MODEL" 2>/dev/null)" || ADDITIONAL_MODELS='[]'
+' "$LLMS_MODELS" "$MODEL_PROVIDER" "$DEFAULT_MODEL")" || ADDITIONAL_MODELS='[]'
 else
   echo "[paseo-ops] WARN: no Cline model catalog found; using provider defaults" >&2
 fi
