@@ -1480,6 +1480,8 @@ vmalert = k8s.helm.v3.Release(
                 "enabled": True,
                 "fullnameOverride": "alertmanager",
                 "config": ALERTMANAGER_CONFIG,
+                # /data is root-owned on the block device; 65534 is the image user.
+                "podSecurityContext": {"enabled": True, "fsGroup": 65534},
                 # Silences survive a restart; same thin pool as the other PVCs.
                 "persistentVolume": {
                     "enabled": True,
