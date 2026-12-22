@@ -254,13 +254,28 @@ groups:
           kube_daemonset_status_number_unavailable{
             namespace="piraeus-datastore",daemonset=~"linstor-satellite.*"
           } > 0
-        for: 15m
+        for: 2m
         labels:
           severity: critical
         annotations:
           summary: >-
             LINSTOR satellite {{ $labels.daemonset }} has {{ $value }} unavailable pod
           description: Replicas on that node are unusable until the satellite returns.
+
+      - alert: LinstorSatelliteRestarted
+        expr: >-
+          increase(kube_pod_container_status_restarts_total{
+            namespace="piraeus-datastore",pod=~"linstor-satellite.*"
+          }[1h]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $labels.pod }} container {{ $labels.container }} restarted
+          description: >-
+            A restart leaves that node's assignments stale until the next attach;
+            check linstor resource list for state Unknown.
 
       - alert: DrbdSuspendedIo
         expr: max by (name) (drbd_resource_suspended) == 1
