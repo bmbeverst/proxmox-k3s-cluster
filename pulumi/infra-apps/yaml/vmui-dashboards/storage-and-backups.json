@@ -1,0 +1,91 @@
+{
+  "title": "storage and backups",
+  "rows": [
+    {
+      "title": "LINSTOR",
+      "panels": [
+        {
+          "title": "Satellite state",
+          "width": 6,
+          "description": "2 = ONLINE, 0 = OFFLINE, anything else = degraded.",
+          "expr": ["linstor_node_state{job=\"linstor-controller\",nodetype=\"SATELLITE\"}"]
+        },
+        {
+          "title": "Unavailable satellite pods",
+          "width": 6,
+          "expr": [
+            "sum(kube_daemonset_status_number_unavailable{namespace=\"piraeus-datastore\",daemonset=~\"linstor-satellite.*\"}) default 0"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "DRBD",
+      "panels": [
+        {
+          "title": "Suspended I/O",
+          "width": 6,
+          "expr": ["max by (name) (drbd_resource_suspended)"]
+        },
+        {
+          "title": "Forced I/O failures",
+          "width": 6,
+          "expr": ["max by (name) (drbd_resource_forceiofailures)"]
+        }
+      ]
+    },
+    {
+      "title": "Backups (VolSync)",
+      "panels": [
+        {
+          "title": "Syncs in last 24h",
+          "width": 6,
+          "expr": ["increase(volsync_sync_duration_seconds_count[24h])"]
+        },
+        {
+          "title": "Sources with no sync in 24h",
+          "width": 6,
+          "expr": [
+            "count(increase(volsync_sync_duration_seconds_count[24h]) == 0) default 0"
+          ]
+        },
+        {
+          "title": "Missed intervals in 6h",
+          "width": 6,
+          "expr": ["sum(increase(volsync_missed_intervals_total[6h]))"]
+        },
+        {
+          "title": "Volumes out of sync",
+          "width": 6,
+          "expr": ["sum(volsync_volume_out_of_sync)"]
+        }
+      ]
+    },
+    {
+      "title": "NAS storage (OMV ZFS)",
+      "panels": [
+        {
+          "title": "Pools not online",
+          "width": 4,
+          "expr": [
+            "count(node_zfs_zpool_state{job=\"omv\",state!=\"online\"} == 1) default 0"
+          ]
+        },
+        {
+          "title": "vdevs not online",
+          "width": 4,
+          "expr": [
+            "count(zfs_vdev_state{job=\"omv\",state!~\"online|avail|inuse\"} == 1) default 0"
+          ]
+        },
+        {
+          "title": "vdev errors in 1h",
+          "width": 4,
+          "expr": [
+            "sum(zfs_vdev_errors{job=\"omv\"} - (zfs_vdev_errors{job=\"omv\"} offset 1h))"
+          ]
+        }
+      ]
+    }
+  ]
+}

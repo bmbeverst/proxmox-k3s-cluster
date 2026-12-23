@@ -145,6 +145,100 @@
           "expr": [
             "node_filesystem_avail_bytes{job=\"omv\",fstype!~\"tmpfs|overlay\"} / 1024 / 1024 / 1024"
           ]
+        },
+        {
+          "title": "PVE I/O stall",
+          "width": 4,
+          "unit": "%",
+          "expr": [
+            "100 * rate(node_pressure_io_stalled_seconds_total{job=\"pve\"}[5m])"
+          ]
+        },
+        {
+          "title": "PVE memory available",
+          "width": 4,
+          "unit": "%",
+          "expr": [
+            "100 * node_memory_MemAvailable_bytes{job=\"pve\"} / node_memory_MemTotal_bytes{job=\"pve\"}"
+          ]
+        },
+        {
+          "title": "PVE swap-in",
+          "width": 4,
+          "unit": "pages/s",
+          "expr": [
+            "rate(node_vmstat_pswpin{job=\"pve\"}[5m])"
+          ]
+        },
+        {
+          "title": "OMV filesystem used",
+          "width": 6,
+          "unit": "%",
+          "expr": [
+            "100 * (1 - node_filesystem_avail_bytes{job=\"omv\",fstype=~\"zfs|ext4|xfs\"} / node_filesystem_size_bytes{job=\"omv\",fstype=~\"zfs|ext4|xfs\"})"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Pod and rollout health",
+      "panels": [
+        {
+          "title": "Crash-looping containers",
+          "width": 4,
+          "expr": [
+            "count(max_over_time(kube_pod_container_status_waiting_reason{reason=\"CrashLoopBackOff\"}[15m]) >= 1) default 0"
+          ]
+        },
+        {
+          "title": "OOM-killed containers in 30m",
+          "width": 4,
+          "expr": [
+            "count((kube_pod_container_status_restarts_total - kube_pod_container_status_restarts_total offset 30m) > 0 and on (namespace, pod, container) kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\"} == 1) default 0"
+          ]
+        },
+        {
+          "title": "k3s upgrade jobs running",
+          "width": 4,
+          "expr": [
+            "count(kube_pod_owner{namespace=\"system-upgrade\",owner_kind=\"Job\"}) default 0"
+          ]
+        },
+        {
+          "title": "Deployment capacity",
+          "width": 6,
+          "expr": [
+            "sum(kube_deployment_spec_replicas)",
+            "sum(kube_deployment_spec_replicas - kube_deployment_status_replicas_unavailable)"
+          ],
+          "alias": [
+            "desired",
+            "available"
+          ]
+        },
+        {
+          "title": "Cert expiry",
+          "width": 6,
+          "unit": "days",
+          "description": "Blank while the cert-manager scrape job is broken; see the dead-alerts note.",
+          "expr": [
+            "(certmanager_certificate_expiration_timestamp_seconds - time()) / 86400"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "App signals",
+      "panels": [
+        {
+          "title": "vints forward errors in 15m",
+          "width": 6,
+          "expr": ["increase(vints_standin_forward_errors_total[15m])"]
+        },
+        {
+          "title": "vints abandoned sessions in 15m",
+          "width": 6,
+          "expr": ["increase(vints_standin_abandoned_total[15m])"]
         }
       ]
     },
