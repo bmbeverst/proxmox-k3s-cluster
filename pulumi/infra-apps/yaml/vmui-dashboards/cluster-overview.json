@@ -1,0 +1,164 @@
+{
+  "title": "cluster overview",
+  "rows": [
+    {
+      "title": "Nodes",
+      "panels": [
+        {
+          "title": "Nodes ready",
+          "width": 4,
+          "expr": [
+            "count(kube_node_status_condition{condition=\"Ready\",status=\"true\"} == 1)",
+            "count(kube_node_info)"
+          ],
+          "alias": [
+            "ready",
+            "total"
+          ]
+        },
+        {
+          "title": "Kubelets scrapeable",
+          "width": 4,
+          "expr": [
+            "count(up{job=\"kubelet\"} == 1)",
+            "count(up{job=\"kubelet\"})"
+          ],
+          "alias": [
+            "up",
+            "total"
+          ]
+        },
+        {
+          "title": "Cordoned nodes",
+          "width": 4,
+          "expr": [
+            "sum(kube_node_spec_unschedulable)"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Workloads",
+      "panels": [
+        {
+          "title": "Pods by phase",
+          "width": 6,
+          "expr": [
+            "count(kube_pod_status_phase == 1) by (phase)"
+          ]
+        },
+        {
+          "title": "Container restarts over 1h",
+          "width": 6,
+          "expr": [
+            "sum(increase(kube_pod_container_status_restarts_total[1h])) by (namespace)"
+          ]
+        },
+        {
+          "title": "Unavailable deployment replicas",
+          "width": 6,
+          "expr": [
+            "sum(kube_deployment_status_replicas_unavailable) by (namespace)"
+          ]
+        },
+        {
+          "title": "Failed jobs",
+          "width": 6,
+          "expr": [
+            "sum(kube_job_status_failed) by (namespace)"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "CPU and memory by node (cAdvisor)",
+      "panels": [
+        {
+          "title": "CPU cores used",
+          "width": 6,
+          "expr": [
+            "sum(rate(container_cpu_usage_seconds_total[5m])) by (node)"
+          ]
+        },
+        {
+          "title": "Memory working set",
+          "width": 6,
+          "unit": "MB",
+          "expr": [
+            "sum(container_memory_working_set_bytes) by (node) / 1024 / 1024"
+          ]
+        },
+        {
+          "title": "Top memory vs limit",
+          "width": 6,
+          "unit": "%",
+          "expr": [
+            "topk(5, max by (namespace, pod, container) (container_memory_working_set_bytes) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{resource=\"memory\"}) * 100)"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "PVC headroom (kubelet)",
+      "panels": [
+        {
+          "title": "PVC used",
+          "width": 6,
+          "unit": "%",
+          "expr": [
+            "max by (namespace, persistentvolumeclaim) (100 * kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes)"
+          ]
+        },
+        {
+          "title": "PVC free",
+          "width": 6,
+          "unit": "GB",
+          "expr": [
+            "max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_available_bytes / 1024 / 1024 / 1024)"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Hypervisors and NAS (node_exporter)",
+      "panels": [
+        {
+          "title": "PVE CPU busy",
+          "width": 6,
+          "unit": "%",
+          "expr": [
+            "100 - avg by (instance) (rate(node_cpu_seconds_total{job=\"pve\",mode=\"idle\"}[5m])) * 100"
+          ]
+        },
+        {
+          "title": "OMV memory available",
+          "width": 6,
+          "unit": "MB",
+          "expr": [
+            "node_memory_MemAvailable_bytes{job=\"omv\"} / 1024 / 1024"
+          ]
+        },
+        {
+          "title": "OMV filesystem free",
+          "width": 6,
+          "unit": "GB",
+          "expr": [
+            "node_filesystem_avail_bytes{job=\"omv\",fstype!~\"tmpfs|overlay\"} / 1024 / 1024 / 1024"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Scrape targets",
+      "panels": [
+        {
+          "title": "Targets up by job",
+          "width": 12,
+          "expr": [
+            "count(up == 1) by (job)"
+          ]
+        }
+      ]
+    }
+  ]
+}

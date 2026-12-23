@@ -42,6 +42,17 @@ def _pod_script(name):
 UPGRADE_GATE = _pod_script("upgrade-gate.sh")
 
 
+# vmui dashboards: one JSON file per dashboard, mounted into the VM server pod.
+def _load_vmui_dashboards():
+    dashboard_dir = os.path.join(os.path.dirname(__file__), "yaml", "vmui-dashboards")
+    dashboards = {}
+    for name in sorted(os.listdir(dashboard_dir)):
+        if name.endswith(".json"):
+            with open(os.path.join(dashboard_dir, name)) as f:
+                dashboards[name] = f.read()
+    return dashboards
+
+
 # PriorityClasses first: the workloads below name them at admission.
 PRIORITY_CLASSES = [
     k8s.scheduling.v1.PriorityClass(
@@ -1050,7 +1061,10 @@ cloudflare_ddns = k8s.apps.v1.Deployment(
     opts=ResourceOptions(depends_on=[ddns_namespace, ddns_token]),
 )
 
-# VictoriaMetrics TSDB for KRR.
+# VictoriaMetrics TSDB for KRR. vmui rides along on the same port (8428).
+VMUI_DASHBOARDS_DIR = "/vmui/dashboards"
+# kube-vip VIP, LAN/tailnet only (the subnet router advertises 10.10.1.0/24).
+VMUI_LB_IP = "10.10.1.67"
 vmsingle = k8s.helm.v3.Release(
     "vmsingle",
     k8s.helm.v3.ReleaseArgs(
@@ -1064,7 +1078,20 @@ vmsingle = k8s.helm.v3.Release(
         values={
             "server": {
                 "retentionPeriod": "60d",
-                "extraArgs": {"promscrape.configCheckInterval": "1m"},
+                "extraArgs": {
+                    "promscrape.configCheckInterval": "1m",
+                    # vmui reads this directory on every page load.
+                    "vmui.customDashboardsPath": VMUI_DASHBOARDS_DIR,
+                },
+                "extraVolumes": [
+                    {
+                        "name": "vmui-dashboards",
+                        "configMap": {"name": "vmui-dashboards"},
+                    },
+                ],
+                "extraVolumeMounts": [
+                    {"name": "vmui-dashboards", "mountPath": VMUI_DASHBOARDS_DIR},
+                ],
                 # Prefer node6 (diskful replica).
                 "affinity": {
                     "nodeAffinity": {
@@ -1423,10 +1450,39 @@ vmsingle = k8s.helm.v3.Release(
                     "limits": {"memory": "1Gi"},
                 },
             },
+            # In the release so Helm creates the ConfigMap before the StatefulSet.
+            "extraObjects": [
+                {
+                    "apiVersion": "v1",
+                    "kind": "ConfigMap",
+                    "metadata": {
+                        "name": "vmui-dashboards",
+                        "namespace": "monitoring",
+                    },
+                    "data": _load_vmui_dashboards(),
+                },
+            ],
         },
         # 600s for PVC binding latency.
         timeout=600,
     ),
+)
+# vmui on the VIP. The chart's Service is headless (clusterIP is immutable), so
+# this fronts the same pod; port 80 keeps it to http://<vip>/vmui/.
+vmsingle_vmui = k8s.core.v1.Service(
+    "vmsingle-vmui",
+    metadata={"name": "vmsingle-vmui", "namespace": "monitoring"},
+    spec=k8s.core.v1.ServiceSpecArgs(
+        # Release-name suffix changes per install, so no instance label here.
+        selector={
+            "app": "server",
+            "app.kubernetes.io/name": "victoria-metrics-single",
+        },
+        type="LoadBalancer",
+        load_balancer_ip=VMUI_LB_IP,
+        ports=[k8s.core.v1.ServicePortArgs(name="http", port=80, target_port=8428)],
+    ),
+    opts=ResourceOptions(depends_on=[vmsingle]),
 )
 # kube-state-metrics for KRR.
 kube_state_metrics = k8s.helm.v3.Release(
