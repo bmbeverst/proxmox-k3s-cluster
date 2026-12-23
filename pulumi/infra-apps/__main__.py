@@ -1274,6 +1274,45 @@ vmsingle = k8s.helm.v3.Release(
                                 ],
                                 "honor_timestamps": False,
                             },
+                            # Spoolman: filament usage history. Gauges refresh every minute,
+                            # and only spoolman_* is kept (the client's python/process noise is not).
+                            {
+                                "job_name": "spoolman",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "pod",
+                                        "namespaces": {"names": ["spoolman"]},
+                                    }
+                                ],
+                                "honor_timestamps": False,
+                                "relabel_configs": [
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_label_app"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "spoolman",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_container_port_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "http",
+                                    },
+                                    {
+                                        "action": "labelmap",
+                                        "regex": "__meta_kubernetes_pod_label_(.+)",
+                                    },
+                                ],
+                                "metric_relabel_configs": [
+                                    {
+                                        "source_labels": ["__name__"],
+                                        "action": "keep",
+                                        "regex": "spoolman_.*",
+                                    },
+                                ],
+                            },
                             # OMV NAS: node_exporter with its default zfs collector, so
                             # node_zfs_zpool_state and node_filesystem_* for the pools.
                             {

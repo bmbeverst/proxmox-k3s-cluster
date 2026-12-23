@@ -84,6 +84,9 @@ def register(namespace):
                                     "name": "SPOOLMAN_ALLOWED_HOSTS",
                                     "value": SPOOLMAN_ALLOWED_HOST,
                                 },
+                                # Serves spoolman_* gauges on /metrics (same port); gauge
+                                # refresh is minutely, so the 60s scrape keeps them current.
+                                {"name": "SPOOLMAN_METRICS_ENABLED", "value": "true"},
                             ],
                             ports=[
                                 k8s.core.v1.ContainerPortArgs(

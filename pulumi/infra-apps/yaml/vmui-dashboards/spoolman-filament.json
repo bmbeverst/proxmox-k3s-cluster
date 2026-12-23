@@ -1,0 +1,92 @@
+{
+  "title": "spoolman filament usage",
+  "rows": [
+    {
+      "title": "Spools",
+      "panels": [
+        {
+          "title": "Used per spool",
+          "width": 6,
+          "unit": "g",
+          "expr": ["topk(10, spoolman_spool_weight_used)"]
+        },
+        {
+          "title": "Used in the last 24h",
+          "width": 6,
+          "unit": "g",
+          "expr": ["delta(spoolman_spool_weight_used[24h]) > 0"]
+        },
+        {
+          "title": "Remaining per spool",
+          "width": 6,
+          "unit": "%",
+          "expr": [
+            "100 * (spoolman_spool_initial_weight - spoolman_spool_weight_used) / spoolman_spool_initial_weight"
+          ]
+        },
+        {
+          "title": "Spools under 10% left",
+          "width": 6,
+          "expr": [
+            "count(100 * (spoolman_spool_initial_weight - spoolman_spool_weight_used) / spoolman_spool_initial_weight < 10) default 0"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Filaments",
+      "panels": [
+        {
+          "title": "Used per filament",
+          "width": 6,
+          "unit": "g",
+          "expr": [
+            "sum by (filament_id) (spoolman_spool_weight_used) * on (filament_id) group_left(vendor, name, material, color) spoolman_filament_info"
+          ]
+        },
+        {
+          "title": "Used in the last 7d per filament",
+          "width": 6,
+          "unit": "g",
+          "expr": ["sum by (filament_id) (delta(spoolman_spool_weight_used[7d])) > 0"]
+        },
+        {
+          "title": "Used per material",
+          "width": 6,
+          "unit": "g",
+          "expr": [
+            "sum by (material) (spoolman_spool_weight_used * on (filament_id) group_left(material) spoolman_filament_info)"
+          ]
+        },
+        {
+          "title": "Used per vendor",
+          "width": 6,
+          "unit": "g",
+          "expr": [
+            "sum by (vendor) (spoolman_spool_weight_used * on (filament_id) group_left(vendor) spoolman_filament_info)"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Inventory",
+      "panels": [
+        {
+          "title": "Spools tracked",
+          "width": 4,
+          "expr": ["count(spoolman_spool_weight_used)"]
+        },
+        {
+          "title": "Filaments tracked",
+          "width": 4,
+          "expr": ["count(spoolman_filament_info)"]
+        },
+        {
+          "title": "Value on hand",
+          "width": 4,
+          "expr": ["sum(spoolman_spool_price)"]
+        }
+      ]
+    }
+  ]
+}
