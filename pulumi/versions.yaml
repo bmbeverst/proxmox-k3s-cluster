@@ -46,4 +46,4 @@ immich_postgres_image_tag: 14-vectorchord0.4.3-pgvectors0.2.0
 valkey_image_tag: 9.2.2-alpine
 
 # renovate: datasource=docker depName=renovate/renovate
-renovate_image_tag: 44.264.1
+renovate_image_tag: 45.51.0
