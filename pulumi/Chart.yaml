@@ -11,22 +11,22 @@ dependencies:
     version: 0.11.2
   - name: piraeus
     repository: oci://ghcr.io/piraeusdatastore/piraeus-operator
-    version: 2.12.0
+    version: 2.12.1
   - name: linstor-cluster
     repository: oci://ghcr.io/piraeusdatastore/helm-charts
-    version: 1.2.1
+    version: 1.3.2
   - name: cert-manager
     repository: https://charts.jetstack.io
-    version: v1.21.2
+    version: v1.22.0
   - name: victoria-metrics-single
     repository: https://victoriametrics.github.io/helm-charts/
-    version: 0.47.0
+    version: 0.53.0
   - name: victoria-metrics-alert
     repository: https://victoriametrics.github.io/helm-charts/
     version: 0.55.0
   - name: kube-state-metrics
     repository: https://prometheus-community.github.io/helm-charts
-    version: 8.6.0
+    version: 8.8.0
   - name: pulumi-kubernetes-operator
     repository: oci://ghcr.io/pulumi/helm-charts
     version: 2.10.1
@@ -35,10 +35,10 @@ dependencies:
     version: 1.102.4
   - name: reloader
     repository: https://stakater.github.io/stakater-charts
-    version: 2.2.18
+    version: 2.2.21
   - name: keda
     repository: https://kedacore.github.io/charts
-    version: 2.21.1
+    version: 2.21.2
   - name: keda-add-ons-http
     repository: https://kedacore.github.io/charts
     version: 0.16.0
