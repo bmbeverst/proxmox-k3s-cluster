@@ -14,6 +14,11 @@ log_level: ${LOG_LEVEL:-info}
 api_url: ${API_URL}
 api_key: ${API_KEY}
 deny_action: DROP
+# Forward covers DNAT'd service traffic (kube-vip VIPs, NodePorts); input alone
+# leaves every LoadBalancer port open.
+nftables_hooks:
+  - input
+  - forward
 EOF
 
 exec /usr/local/bin/crowdsec-firewall-bouncer -c "$CONFIG" "$@"

@@ -52,4 +52,4 @@ renovate_image_tag: 44.264.1
 curl_image_tag: 8.24.0
 
 # renovate: datasource=docker depName=registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/crowdsec-firewall-bouncer
-crowdsec_firewall_bouncer_image_tag: 1.0.0
+crowdsec_firewall_bouncer_image_tag: 1.0.1
