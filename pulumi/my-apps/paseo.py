@@ -55,11 +55,12 @@ PASEO_REPO_DIRS = [
     f"{PASEO_WORKSPACE}/{url.rstrip('/').rsplit('/', 1)[-1].removesuffix('.git')}"
     for url in PASEO_REPOS
 ]
-PASEO_REPO_DIR = PASEO_REPO_DIRS[0]
 PASEO_HOME_DIR = "/home/paseo"
 
-# SSH form of the k3s remote: that repo signs with its write deploy key, not the read token.
-PASEO_K3S_SSH_URL = PASEO_REPOS[0].replace("https://gitlab.com/", "git@gitlab.com:")
+# SSH form of every configured remote: the one deploy key signs them all.
+PASEO_SSH_REWRITES = [
+    (url.replace("https://gitlab.com/", "git@gitlab.com:"), url) for url in PASEO_REPOS
+]
 
 # Entrypoint copies to providers.json.
 PASEO_CLINE_SEED_PATH = "/etc/paseo-secrets/cline-providers.json"
@@ -77,10 +78,9 @@ _paseo_registry_user = _paseo_cfg.require_secret("vintsRegistryReadUser")
 _paseo_registry_token = _paseo_cfg.require_secret("vintsRegistryReadToken")
 _paseo_password = _paseo_cfg.require_secret("paseoPassword")
 _paseo_cline_providers = _paseo_cfg.require_secret("paseoClineProviders")
-_paseo_git_token = _paseo_cfg.require_secret("paseoGitToken")
-# Write deploy key for the k3s repo; phos gets its own once `paseoPhosDeployKey` exists.
-_paseo_k3s_deploy_key = _paseo_cfg.require_secret("paseoK3sDeployKey")
 _paseo_pulumi_token = _paseo_cfg.require_secret("pulumiAccessToken")
+# Write deploy key: one keypair for every repo in PASEO_REPOS.
+_paseo_deploy_key = _paseo_cfg.require_secret("paseoDeployKey")
 
 
 def _paseo_dockerconfigjson(user, token):
@@ -102,29 +102,24 @@ _paseo_dockerconfig = pulumi.Output.all(
 ).apply(lambda ut: _paseo_dockerconfigjson(ut[0], ut[1]))
 
 
-def _paseo_git_env(token):
-    """Git env for both containers: no credential ever lands on the PVC.
+def _paseo_git_env():
+    """Git env for both containers: the deploy key is the only credential.
 
-    `url.<authed>.insteadOf` rewrites the tokenless remote at use time; the k3s repo is rewritten to SSH
-    instead, so its write deploy key signs that repo and the read token keeps serving the rest.
-    `safe.directory` lets uid 1000 read the trees the root init container cloned, one entry per repo.
+    `url.<ssh>.insteadOf` sends every configured repo over SSH; `safe.directory` lets uid 1000 read the
+    trees the root init container cloned. One entry each, per repo.
     """
-    env = [
-        {"name": "GITLAB_TOKEN", "value": token},
-        {"name": "GIT_TERMINAL_PROMPT", "value": "0"},
-        {"name": "GIT_CONFIG_COUNT", "value": str(2 + len(PASEO_REPO_DIRS))},
-        {
-            "name": "GIT_CONFIG_KEY_0",
-            "value": "url.https://oauth2:$(GITLAB_TOKEN)@gitlab.com/.insteadOf",
-        },
-        {"name": "GIT_CONFIG_VALUE_0", "value": "https://gitlab.com/"},
-        # Longer prefix wins, so this repo skips the token rewrite above.
-        {"name": "GIT_CONFIG_KEY_1", "value": f"url.{PASEO_K3S_SSH_URL}.insteadOf"},
-        {"name": "GIT_CONFIG_VALUE_1", "value": PASEO_REPOS[0]},
+    settings = [
+        (f"url.{ssh_url}.insteadOf", https_url)
+        for ssh_url, https_url in PASEO_SSH_REWRITES
     ]
-    for index, repo_dir in enumerate(PASEO_REPO_DIRS, start=2):
-        env.append({"name": f"GIT_CONFIG_KEY_{index}", "value": "safe.directory"})
-        env.append({"name": f"GIT_CONFIG_VALUE_{index}", "value": repo_dir})
+    settings += [("safe.directory", repo_dir) for repo_dir in PASEO_REPO_DIRS]
+    env = [
+        {"name": "GIT_TERMINAL_PROMPT", "value": "0"},
+        {"name": "GIT_CONFIG_COUNT", "value": str(len(settings))},
+    ]
+    for index, (key, value) in enumerate(settings):
+        env.append({"name": f"GIT_CONFIG_KEY_{index}", "value": key})
+        env.append({"name": f"GIT_CONFIG_VALUE_{index}", "value": value})
     return env
 
 
@@ -288,11 +283,10 @@ def register(namespace):
                                 {"name": "PASEO_REPOS", "value": " ".join(PASEO_REPOS)},
                                 # Init-only: the script writes it to the PVC, the app container never holds it.
                                 {
-                                    "name": "PASEO_K3S_DEPLOY_KEY",
-                                    "value": _paseo_k3s_deploy_key,
+                                    "name": "PASEO_DEPLOY_KEY",
+                                    "value": _paseo_deploy_key,
                                 },
-                                {"name": "PASEO_K3S_REPO_DIR", "value": PASEO_REPO_DIR},
-                                *_paseo_git_env(_paseo_git_token),
+                                *_paseo_git_env(),
                             ],
                             # Request keeps off BestEffort.
                             resources=k8s.core.v1.ResourceRequirementsArgs(
@@ -366,7 +360,7 @@ def register(namespace):
                                     "name": "PASEO_REPO_DIRS",
                                     "value": " ".join(PASEO_REPO_DIRS),
                                 },
-                                *_paseo_git_env(_paseo_git_token),
+                                *_paseo_git_env(),
                             ],
                             # PostStart: daemon not in init.
                             lifecycle=k8s.core.v1.LifecycleArgs(
