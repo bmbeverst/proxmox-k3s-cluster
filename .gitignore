@@ -10,3 +10,6 @@ vault
 .ci-depot/
 # Vendored plugin deps install inside the image build only
 pulumi/my-apps/containers/paseo/plugins/*/node_modules/
+# Local-only: agent instructions and the aiNotes symlink, never committed
+AGENTS.md
+/proxmox-k3s-cluster
