@@ -47,3 +47,6 @@ valkey_image_tag: 9.2.2-alpine
 
 # renovate: datasource=docker depName=renovate/renovate
 renovate_image_tag: 44.264.1
+
+# renovate: datasource=docker depName=registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/crowdsec-firewall-bouncer
+crowdsec_firewall_bouncer_image_tag: 1.0.0

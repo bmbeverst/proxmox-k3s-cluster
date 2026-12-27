@@ -45,6 +45,7 @@
         "docker"
       ],
       "matchDepNames": [
+        "registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/crowdsec-firewall-bouncer",
         "registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/paseo",
         "registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/vints-server",
         "registry.gitlab.com/proxmox-k3s/proxmox-k3s-cluster/vints-standin"

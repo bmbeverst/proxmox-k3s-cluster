@@ -1,12 +1,16 @@
-"""CrowdSec: LAPI + agent reading Traefik logs, and the Traefik bouncer.
+"""CrowdSec: LAPI + agent reading Traefik logs, ingress and node bouncers.
 
 - LAPI keeps SQLite on `linstor-r2-snap`; one replica, no shared DB here.
 - The agent runs everywhere (Traefik lives on the control-plane) and tails the
   pod log files, so Traefik must write access logs for anything to be parsed.
 - Bouncer keys reach the LAPI from a Secret; the middleware reads its key from
   a Secret too, so no credential sits in a CR spec or the release values.
+- The firewall bouncer runs on the workers: the internet-facing port is the
+  game's TCP/UDP VIP, which no HTTP bouncer can see.
 """
 
+import base64
+import json
 import os
 
 import pulumi
@@ -18,6 +22,18 @@ from pulumi_kubernetes.apiextensions import CustomResource
 # Helm chart versions from Chart.yaml.
 with open(os.path.join(os.path.dirname(__file__), "..", "Chart.yaml")) as f:
     _chart_deps = {d["name"]: d for d in yaml.safe_load(f)["dependencies"]}
+
+# Image tags from versions.yaml.
+with open(os.path.join(os.path.dirname(__file__), "..", "versions.yaml")) as f:
+    _versions = yaml.safe_load(f)
+
+REGISTRY = "registry.gitlab.com"
+REGISTRY_IMAGE_ROOT = f"{REGISTRY}/proxmox-k3s/proxmox-k3s-cluster"
+FIREWALL_BOUNCER_IMAGE = (
+    f"{REGISTRY_IMAGE_ROOT}/crowdsec-firewall-bouncer"
+    f":{_versions['crowdsec_firewall_bouncer_image_tag']}"
+)
+PULL_SECRET = "crowdsec-regcred"
 
 NAMESPACE = "crowdsec"
 # Only the ingress speaks HTTP, so it is the only log source worth parsing.
@@ -36,6 +52,8 @@ BOUNCER_KEY_SECRET = "crowdsec-bouncer-key"
 ENROLL_INSTANCE_NAME = "lenatin-k3s"
 ENROLL_TAGS = "k8s linux k3s homelab"
 LAPI_URL = f"crowdsec-service.{NAMESPACE}.svc.cluster.local:8080"
+# StreamBouncer config wants a scheme and a trailing slash.
+LAPI_API_URL = f"http://{LAPI_URL}/"
 
 _cfg = pulumi.Config()
 _ENROLL_KEY = _cfg.get_secret("crowdsecEnrollKey")
@@ -89,6 +107,20 @@ def _lapi_env():
             {"name": "ENROLL_TAGS", "value": ENROLL_TAGS},
         ]
     return env
+
+
+def _dockerconfigjson(user, token):
+    return json.dumps(
+        {
+            "auths": {
+                REGISTRY: {
+                    "username": user,
+                    "password": token,
+                    "auth": base64.b64encode(f"{user}:{token}".encode()).decode(),
+                }
+            }
+        }
+    )
 
 
 def register(control_plane_tolerations):
@@ -187,4 +219,69 @@ def register(control_plane_tolerations):
             }
         },
         opts=ResourceOptions(depends_on=[bouncer_key, release]),
+    )
+
+    # Registry pull secret: this repo's CI builds and pushes the bouncer image.
+    registry_creds = k8s.core.v1.Secret(
+        PULL_SECRET,
+        metadata={"name": PULL_SECRET, "namespace": NAMESPACE},
+        type="kubernetes.io/dockerconfigjson",
+        string_data={
+            ".dockerconfigjson": pulumi.Output.all(
+                _cfg.require("crowdsecRegistryReadUser"),
+                _cfg.require_secret("crowdsecRegistryReadToken"),
+            ).apply(lambda ut: _dockerconfigjson(ut[0], ut[1]))
+        },
+        opts=ResourceOptions(depends_on=[namespace]),
+    )
+
+    # Node-level bans. A ban is per node, so this only runs where the game VIP is
+    # answered - kube-vip on the workers - and covers TCP and UDP alike.
+    k8s.apps.v1.DaemonSet(
+        "crowdsec-firewall-bouncer",
+        metadata={"name": "crowdsec-firewall-bouncer", "namespace": NAMESPACE},
+        spec=k8s.apps.v1.DaemonSetSpecArgs(
+            selector=k8s.meta.v1.LabelSelectorArgs(
+                match_labels={"app": "crowdsec-firewall-bouncer"}
+            ),
+            template=k8s.core.v1.PodTemplateSpecArgs(
+                metadata={"labels": {"app": "crowdsec-firewall-bouncer"}},
+                spec=k8s.core.v1.PodSpecArgs(
+                    # The bans must land in the node's nftables, not a pod netns.
+                    host_network=True,
+                    dns_policy="ClusterFirstWithHostNet",
+                    image_pull_secrets=[
+                        k8s.core.v1.LocalObjectReferenceArgs(name=PULL_SECRET),
+                    ],
+                    affinity=WORKERS_ONLY_AFFINITY,
+                    containers=[
+                        k8s.core.v1.ContainerArgs(
+                            name="bouncer",
+                            image=FIREWALL_BOUNCER_IMAGE,
+                            image_pull_policy="IfNotPresent",
+                            env=[
+                                {"name": "API_URL", "value": LAPI_API_URL},
+                                {
+                                    "name": "API_KEY",
+                                    "valueFrom": _secret_key_ref(
+                                        KEYS_SECRET, "BOUNCER_KEY_firewall"
+                                    ),
+                                },
+                                {"name": "MODE", "value": "nftables"},
+                            ],
+                            security_context=k8s.core.v1.SecurityContextArgs(
+                                capabilities=k8s.core.v1.CapabilitiesArgs(
+                                    add=["NET_ADMIN"]
+                                ),
+                            ),
+                            resources=k8s.core.v1.ResourceRequirementsArgs(
+                                requests={"cpu": "10m", "memory": "32Mi"},
+                                limits={"memory": "128Mi"},
+                            ),
+                        ),
+                    ],
+                ),
+            ),
+        ),
+        opts=ResourceOptions(depends_on=[release, keys, registry_creds]),
     )
