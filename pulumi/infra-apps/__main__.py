@@ -741,6 +741,20 @@ piraeus = k8s.helm.v3.Release(
                     },
                 },
                 {
+                    # One replica, for volumes whose second copy costs the pve2
+                    # spindle more than the redundancy is worth (vmsingle).
+                    "name": "linstor-r1-snap",
+                    "reclaimPolicy": "Retain",
+                    "allowVolumeExpansion": True,
+                    "volumeBindingMode": "WaitForFirstConsumer",
+                    "provisioner": "linstor.csi.linbit.com",
+                    "parameters": {
+                        "linstor.csi.linbit.com/autoPlace": "1",
+                        "linstor.csi.linbit.com/storagePool": "lvmthin",
+                        "linstor.csi.linbit.com/allowRemoteVolumeAccess": "true",
+                    },
+                },
+                {
                     "name": "linstor-r2-scratch",
                     "reclaimPolicy": "Delete",
                     "allowVolumeExpansion": True,
@@ -1092,7 +1106,8 @@ vmsingle = k8s.helm.v3.Release(
                 "extraVolumeMounts": [
                     {"name": "vmui-dashboards", "mountPath": VMUI_DASHBOARDS_DIR},
                 ],
-                # Prefer node6 (diskful replica).
+                # Prefer node5: the single r1 replica lives there, so the pod must
+                # not end up a diskless client writing across the network.
                 "affinity": {
                     "nodeAffinity": {
                         "preferredDuringSchedulingIgnoredDuringExecution": [
@@ -1103,7 +1118,7 @@ vmsingle = k8s.helm.v3.Release(
                                         {
                                             "key": "kubernetes.io/hostname",
                                             "operator": "In",
-                                            "values": ["node6"],
+                                            "values": ["node5"],
                                         }
                                     ],
                                 },
