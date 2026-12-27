@@ -48,3 +48,6 @@ dependencies:
   - name: volsync
     repository: https://backube.github.io/helm-charts
     version: 0.17.0
+  - name: crowdsec
+    repository: https://crowdsecurity.github.io/helm-charts
+    version: 0.24.3

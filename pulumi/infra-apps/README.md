@@ -11,3 +11,5 @@
 - CoreDNS override resolving `mqtt.lenatin.org` to the Mosquitto LAN VIP (the
   broker cert's only SAN has no public record)
 - renovate (self-hosted dependency bot, every 12 hours)
+- crowdsec (LAPI + agent parsing Traefik access logs; `crowdsec-bouncer` plugin
+  middleware on both HTTP entrypoints)
