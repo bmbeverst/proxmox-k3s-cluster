@@ -33,8 +33,8 @@ NODES: list[NodeConfig] = [
         "vm_id": 102,
         "ip": "10.10.1.44/24",
         "node_name": "pve2",
-        # 2026-10-22: 1 GiB to node6 (paseo-heavy).
-        "memory_mb": 5120,
+        # 6 GiB: pve2 is 32 GiB now, node6 takes 19.
+        "memory_mb": 6144,
         "cache": "unsafe",
         "full_clone": True,
     },
@@ -49,13 +49,13 @@ NODES: list[NodeConfig] = [
         "pool_disk_gb": 32,
         "full_clone": True,
     },
-    # a2: cache=unsafe like node4; 7 GiB.
+    # a2: cache=unsafe like node4; 19 GiB on the 32 GiB pve2.
     {
         "name": "node6",
         "vm_id": 116,
         "ip": "10.10.1.46/24",
         "node_name": "pve2",
-        "memory_mb": 7168,
+        "memory_mb": 19456,
         "disk_gb": 40,
         "pool_disk_gb": 32,
         "cache": "unsafe",
