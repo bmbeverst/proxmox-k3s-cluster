@@ -2,13 +2,16 @@
 # Re-apply pve2 host state lost on reinstall. Idempotent, safe to re-run.
 #   ./scripts/pve2_host_setup.sh [root@10.10.1.22]
 #   1. e1000e workaround: EEE + TSO/GSO/GRO/SG off on the physical NIC
-#   2. swap/IO sysctl tuning (never creates, resizes or removes swap)
-#   3. ZFS ARC cap: 1.55 GiB (pve2 runs ~12 GiB VMs in 15.5 GiB RAM)
+#   2. dirty-writeback sysctl tuning (never creates, resizes or removes swap)
+#   3. ZFS params: ARC 3 GiB + a 10 s TXG cadence, and a rebuilt initramfs
+#      (a ZFS root loads the module from the initrd, so zfs.conf alone is inert)
+#   4. atime=off on rpool, so new datasets inherit it
 # Not pyinfra: drives the hypervisor over root ssh.
 set -euo pipefail
 
 TARGET="${1:-root@10.10.1.22}"
-ARC_MAX_BYTES=1667235840
+# 32 GiB host with 26 GiB of guests leaves ~4 GiB for the host + ARC.
+ARC_MAX_BYTES=3221225472
 
 remote() { ssh -o BatchMode=yes "$TARGET" "$@"; }
 
@@ -74,17 +77,18 @@ fi
 echo "swap:"
 swapon --show | sed 's/^/   /'
 
-# Swap safety valve plus HDD writeback; avoid vm.dirty_bytes.
+# Swap safety valve plus HDD writeback. A byte cap, not a ratio: 20% of 32 GiB
+# would allow 6.4 GiB of unflushed guest writes on a single spindle.
 cat >/etc/sysctl.d/99-vm-tuning.conf <<CONF
 vm.swappiness = 1
 vm.dirty_background_bytes = 268435456
-vm.dirty_ratio = 20
+vm.dirty_bytes = 1073741824
 CONF
 sysctl --system >/dev/null
 REMOTE
 
-# --------------------------------------------------------------------- ARC
-echo "-- ZFS ARC cap (${ARC_MAX_BYTES} bytes)"
+# --------------------------------------------------------------------- ZFS
+echo "-- ZFS module params (ARC ${ARC_MAX_BYTES} bytes, 10 s TXG)"
 remote "ARC_MAX_BYTES=${ARC_MAX_BYTES}" bash -s <<'REMOTE'
 set -euo pipefail
 
@@ -94,20 +98,32 @@ if [ ! -d /sys/module/zfs ]; then
 fi
 
 cat >/etc/modprobe.d/zfs.conf <<CONF
-# pve2 VMs leave too little RAM for default ARC.
+# One seek-bound spindle: one 10 s TXG instead of two 5 s ones.
 options zfs zfs_arc_max=${ARC_MAX_BYTES}
+options zfs zfs_txg_timeout=10
 CONF
 
-cur=$(cat /sys/module/zfs/parameters/zfs_arc_max)
-echo "   zfs_arc_max now: $cur"
-if [ "$cur" != "$ARC_MAX_BYTES" ]; then
-    # Runtime lowering works; raising needs a reboot.
-    if echo "$ARC_MAX_BYTES" >/sys/module/zfs/parameters/zfs_arc_max 2>/dev/null; then
-        echo "   lowered at runtime to $ARC_MAX_BYTES"
-    else
-        echo "   runtime set refused; the modprobe option applies on the next boot"
+# Runtime writes hold until the next boot; rejecting a raise is expected.
+for p in zfs_arc_max zfs_txg_timeout; do
+    v=$(sed -n "s/^options zfs ${p}=\([0-9]*\)$/\1/p" /etc/modprobe.d/zfs.conf)
+    echo "   $p now: $(cat /sys/module/zfs/parameters/$p)"
+    if [ -n "$v" ] && ! echo "$v" >"/sys/module/zfs/parameters/$p" 2>/dev/null; then
+        echo "   $p: runtime write refused, applies on the next boot"
     fi
-fi
+done
+
+# Root-on-ZFS loads the module from the initrd: without this, zfs.conf only
+# ever applies to a runtime `modprobe`, never to a reboot.
+update-initramfs -u -k all >/dev/null
+tmp=$(mktemp -d)
+unmkinitramfs "/boot/initrd.img-$(uname -r)" "$tmp"
+echo "   initrd carries:"
+grep -H '^options zfs' "$tmp"/*/etc/modprobe.d/zfs.conf | sed 's/^/   /'
+rm -rf "$tmp"
 REMOTE
+
+# --------------------------------------------------------------------- atime
+echo "-- atime=off on rpool (new datasets inherit; rpool/ROOT already off)"
+remote 'zfs set atime=off rpool && zfs get -H -o name,value atime rpool rpool/ROOT rpool/ROOT/pve-1'
 
 echo "done"
