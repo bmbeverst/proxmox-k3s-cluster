@@ -457,11 +457,11 @@ affinity:
       nodeSelectorTerms:
         - matchExpressions:
             - key: node-role.kubernetes.io/control-plane
-              operator: Exists
+              operator: DoesNotExist
 topologySpreadConstraints:
   - maxSkew: 1
     topologyKey: kubernetes.io/hostname
-    whenUnsatisfiable: ScheduleAnyway
+    whenUnsatisfiable: DoNotSchedule
     labelSelector:
       matchLabels:
         app.kubernetes.io/name: traefik
@@ -471,6 +471,11 @@ resources:
     memory: 112Mi
   limits:
     memory: 256Mi
+# Local: the VIP holder is a worker with a local replica, so no masquerade and
+# the real client IP survives to Traefik.
+service:
+  spec:
+    externalTrafficPolicy: Local
 # crowdsec parses these.
 accessLog:
   enabled: true
