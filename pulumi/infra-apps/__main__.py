@@ -1126,24 +1126,24 @@ vmsingle = k8s.helm.v3.Release(
                 "extraVolumeMounts": [
                     {"name": "vmui-dashboards", "mountPath": VMUI_DASHBOARDS_DIR},
                 ],
-                # Prefer node5: the single r1 replica lives there, so the pod must
-                # not end up a diskless client writing across the network.
+                # Required: the single r1 replica lives on node5, so the pod must
+                # never run elsewhere as a diskless client. Pending is the right
+                # answer when node5 is gone — the volume is there.
                 "affinity": {
                     "nodeAffinity": {
-                        "preferredDuringSchedulingIgnoredDuringExecution": [
-                            {
-                                "weight": 100,
-                                "preference": {
+                        "requiredDuringSchedulingIgnoredDuringExecution": {
+                            "nodeSelectorTerms": [
+                                {
                                     "matchExpressions": [
                                         {
                                             "key": "kubernetes.io/hostname",
                                             "operator": "In",
                                             "values": ["node5"],
                                         }
-                                    ],
-                                },
-                            }
-                        ],
+                                    ]
+                                }
+                            ]
+                        }
                     }
                 },
                 "scrape": {
@@ -1543,7 +1543,8 @@ vmsingle = k8s.helm.v3.Release(
                 },
                 "persistentVolume": {
                     "size": "8Gi",
-                    "storageClassName": "linstor-r2-snap",
+                    # One replica on node5: no pve2 copy to pay for.
+                    "storageClassName": "linstor-r1-snap",
                 },
                 "resources": {
                     "requests": {"cpu": "100m", "memory": "768Mi"},
