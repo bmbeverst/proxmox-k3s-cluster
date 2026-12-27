@@ -577,3 +577,70 @@ groups:
             A run of failures means the ML server is down, not that one asset was
             odd. Failed jobs are never retried; the backlog is cleared with
             Administration -> Jobs -> Missing.
+
+  # PKO applies pushes; these fire when it stops.
+  - name: pulumi
+    rules:
+      - alert: PvReleasedLeak
+        expr: kube_persistentvolume_status_phase{phase="Released"} > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "PersistentVolume {{ $labels.persistentvolume }} is Released"
+          description: >-
+            Retain leaves the LINSTOR resource and replica behind. Delete the PV, then
+            `linstor resource-definition delete <name>`.
+
+      - alert: PkoStackNotReady
+        expr: kube_customresource_pulumi_stack_condition{type="Ready"} == 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pulumi stack {{ $labels.stack }} is not Ready"
+          description: >-
+            The operator cannot apply this stack, so pushes to main do not reach the cluster.
+
+      - alert: PkoStackReconciling
+        expr: kube_customresource_pulumi_stack_condition{type="Reconciling"} == 1
+        for: 45m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pulumi stack {{ $labels.stack }} has been reconciling for 45m"
+          description: Normal updates take minutes; 45m means a wedged reconcile.
+
+      - alert: PkoStackGenerationSkew
+        expr: >-
+          kube_customresource_pulumi_stack_generation
+          > kube_customresource_pulumi_stack_last_update_generation
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pulumi stack {{ $labels.stack }} spec is newer than its last update"
+          description: The Stack object changed but no update covered that generation.
+
+      - alert: PkoUpdateFailed
+        expr: kube_customresource_pulumi_update_condition{type="Failed"} == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A Pulumi update failed: {{ $labels.update }}"
+          description: >-
+            A failed or aborted run; the next attempt may have succeeded. Delete the CR once
+            understood.
+
+      - alert: PkoCommitNotDeployed
+        # 15m push vs 5m lookback: last_over_time is required.
+        expr: last_over_time(pko_stack_synced[30m]) == 0
+        for: 20m
+        labels:
+          severity: critical
+        annotations:
+          summary: "main is ahead of what {{ $labels.stack }} deployed"
+          description: >-
+            GitLab main has not appeared as this stack's lastSuccessfulCommit for 20m: the push never
+            reached the cluster, or the operator stopped polling.

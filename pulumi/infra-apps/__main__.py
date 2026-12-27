@@ -1243,6 +1243,9 @@ vmsingle = k8s.helm.v3.Release(
                                             "|kube_persistentvolumeclaim_status_phase"
                                             "|kube_pod_container_status_restarts_total"
                                             "|kube_daemonset_status_number_unavailable"
+                                            # Leaked Retain volumes; PKO state.
+                                            "|kube_persistentvolume_status_phase"
+                                            "|kube_customresource_pulumi_.*"
                                         ),
                                     },
                                 ],
@@ -1601,6 +1604,100 @@ kube_state_metrics = k8s.helm.v3.Release(
             "resources": {
                 "requests": {"cpu": "10m", "memory": "80Mi"},
             },
+            # kSM needs list/watch on the CRDs above.
+            "rbac": {
+                "extraRules": [
+                    {
+                        "apiGroups": ["pulumi.com"],
+                        "resources": ["stacks"],
+                        "verbs": ["list", "watch"],
+                    },
+                    {
+                        "apiGroups": ["auto.pulumi.com"],
+                        "resources": ["updates"],
+                        "verbs": ["list", "watch"],
+                    },
+                ]
+            },
+            # Stack/Update status is not exported by default.
+            "customResourceState": {
+                "enabled": True,
+                "config": {
+                    "kind": "CustomResourceStateMetrics",
+                    "spec": {
+                        "resources": [
+                            {
+                                "groupVersionKind": {
+                                    "group": "pulumi.com",
+                                    "version": "v1",
+                                    "kind": "Stack",
+                                },
+                                "labelsFromPath": {"stack": ["spec", "stack"]},
+                                "metrics": [
+                                    {
+                                        "name": "pulumi_stack_generation",
+                                        "help": "Generation of the Stack object.",
+                                        "each": {
+                                            "type": "Gauge",
+                                            "gauge": {
+                                                "path": ["metadata", "generation"]
+                                            },
+                                        },
+                                    },
+                                    {
+                                        "name": "pulumi_stack_last_update_generation",
+                                        "help": "Generation covered by the stack's last update.",
+                                        "each": {
+                                            "type": "Gauge",
+                                            "gauge": {
+                                                "path": [
+                                                    "status",
+                                                    "lastUpdate",
+                                                    "generation",
+                                                ]
+                                            },
+                                        },
+                                    },
+                                    {
+                                        "name": "pulumi_stack_condition",
+                                        "help": "Stack condition, 1 when true.",
+                                        "each": {
+                                            "type": "Gauge",
+                                            "gauge": {
+                                                "path": ["status", "conditions"],
+                                                "labelsFromPath": {"type": ["type"]},
+                                                "valueFrom": ["status"],
+                                            },
+                                        },
+                                    },
+                                ],
+                            },
+                            {
+                                "groupVersionKind": {
+                                    "group": "auto.pulumi.com",
+                                    "version": "v1alpha1",
+                                    "kind": "Update",
+                                },
+                                "labelsFromPath": {"update": ["metadata", "name"]},
+                                "metrics": [
+                                    {
+                                        "name": "pulumi_update_condition",
+                                        "help": "Update condition, 1 when true.",
+                                        "each": {
+                                            "type": "Gauge",
+                                            "gauge": {
+                                                "path": ["status", "conditions"],
+                                                "labelsFromPath": {"type": ["type"]},
+                                                "valueFrom": ["status"],
+                                            },
+                                        },
+                                    }
+                                ],
+                            },
+                        ]
+                    },
+                },
+            },
         },
         timeout=600,
     ),
@@ -1806,3 +1903,122 @@ subnet_router = CustomResource(
 crowdsec.register(CONTROL_PLANE_TOLERATIONS)
 # Dependency bot; independent of everything above.
 renovate.register()
+
+
+# Emits pko_stack_synced: main vs each stack's lastSuccessfulCommit.
+with open(os.path.join(os.path.dirname(__file__), "pod-scripts", "pko-health.sh")) as f:
+    PKO_HEALTH_SCRIPT = f.read()
+
+PKO_NAMESPACE = "pulumi-kubernetes-operator"
+VMSINGLE_URL = "http://vmsingle-1247bb1b-victoria-metrics-single-server.monitoring:8428"
+
+pko_health_script = k8s.core.v1.ConfigMap(
+    "pko-health-script",
+    metadata={"name": "pko-health-script", "namespace": PKO_NAMESPACE},
+    data={"pko-health.sh": PKO_HEALTH_SCRIPT},
+)
+
+pko_health_sa = k8s.core.v1.ServiceAccount(
+    "pko-health",
+    metadata={"name": "pko-health", "namespace": PKO_NAMESPACE},
+)
+
+pko_health_role = k8s.rbac.v1.Role(
+    "pko-health",
+    metadata={"name": "pko-health", "namespace": PKO_NAMESPACE},
+    rules=[
+        {
+            "api_groups": ["pulumi.com"],
+            "resources": ["stacks"],
+            "verbs": ["get"],
+        }
+    ],
+)
+
+pko_health_binding = k8s.rbac.v1.RoleBinding(
+    "pko-health",
+    metadata={"name": "pko-health", "namespace": PKO_NAMESPACE},
+    role_ref={
+        "api_group": "rbac.authorization.k8s.io",
+        "kind": "Role",
+        "name": "pko-health",
+    },
+    subjects=[
+        {"kind": "ServiceAccount", "name": "pko-health", "namespace": PKO_NAMESPACE}
+    ],
+)
+
+pko_health = k8s.batch.v1.CronJob(
+    "pko-health",
+    metadata={"name": "pko-health", "namespace": PKO_NAMESPACE},
+    spec=k8s.batch.v1.CronJobSpecArgs(
+        schedule="*/15 * * * *",
+        concurrency_policy="Forbid",
+        successful_jobs_history_limit=1,
+        failed_jobs_history_limit=3,
+        job_template=k8s.batch.v1.JobTemplateSpecArgs(
+            spec=k8s.batch.v1.JobSpecArgs(
+                backoff_limit=0,
+                active_deadline_seconds=120,
+                ttl_seconds_after_finished=3600,
+                template=k8s.core.v1.PodTemplateSpecArgs(
+                    spec=k8s.core.v1.PodSpecArgs(
+                        restart_policy="Never",
+                        service_account_name="pko-health",
+                        security_context=k8s.core.v1.PodSecurityContextArgs(
+                            run_as_non_root=True, run_as_user=100
+                        ),
+                        containers=[
+                            k8s.core.v1.ContainerArgs(
+                                name="check",
+                                image=f"curlimages/curl:{_versions['curl_image_tag']}",
+                                command=["sh", "/scripts/pko-health.sh"],
+                                env=[
+                                    {
+                                        "name": "GITLAB_PROJECT",
+                                        "value": "proxmox-k3s/proxmox-k3s-cluster",
+                                    },
+                                    {
+                                        "name": "STACKS",
+                                        "value": "infra-apps my-apps infra-bootstrap",
+                                    },
+                                    {"name": "PKO_NAMESPACE", "value": PKO_NAMESPACE},
+                                    {"name": "VM_URL", "value": VMSINGLE_URL},
+                                    {
+                                        "name": "GITLAB_TOKEN",
+                                        "valueFrom": {
+                                            "secretKeyRef": {
+                                                "name": "gitlab-access-token",
+                                                "key": "access_token",
+                                            }
+                                        },
+                                    },
+                                ],
+                                resources=k8s.core.v1.ResourceRequirementsArgs(
+                                    requests={"cpu": "10m", "memory": "32Mi"},
+                                    limits={"memory": "64Mi"},
+                                ),
+                                volume_mounts=[
+                                    k8s.core.v1.VolumeMountArgs(
+                                        name="scripts",
+                                        mount_path="/scripts",
+                                        read_only=True,
+                                    )
+                                ],
+                            )
+                        ],
+                        volumes=[
+                            k8s.core.v1.VolumeArgs(
+                                name="scripts",
+                                config_map=k8s.core.v1.ConfigMapVolumeSourceArgs(
+                                    name="pko-health-script"
+                                ),
+                            )
+                        ],
+                    )
+                ),
+            )
+        ),
+    ),
+    opts=ResourceOptions(depends_on=[pko_health_script, pko_health_binding]),
+)
