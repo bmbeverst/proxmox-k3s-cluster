@@ -40,9 +40,8 @@ NAMESPACE = "crowdsec"
 ACQUISITION = [
     {"namespace": "kube-system", "podName": "traefik-*", "program": "traefik"},
 ]
-# whitelists keeps RFC1918/tailnet out of the ban list: the firewall bouncer
-# enforces per node, where a local ban would cut every service on that node.
-COLLECTIONS = "crowdsecurity/traefik crowdsecurity/whitelists"
+# One collection: it pulls the Traefik parser plus the HTTP scenario packs.
+COLLECTIONS = "crowdsecurity/traefik"
 # The middleware lives in kube-system; static (entrypoint) references need the
 # namespace prefix because Traefik appends it internally.
 BOUNCER_MIDDLEWARE = "crowdsec-bouncer"
@@ -141,6 +140,9 @@ def register(control_plane_tolerations):
         "crowdsec",
         k8s.helm.v3.ReleaseArgs(
             chart="crowdsec",
+            # Pinned: the chart names the LAPI Service after the release, and the
+            # bouncers address it as `crowdsec-service`.
+            name="crowdsec",
             version=_chart_deps["crowdsec"]["version"],
             namespace=NAMESPACE,
             create_namespace=False,
@@ -161,15 +163,17 @@ def register(control_plane_tolerations):
                     },
                     "env": _lapi_env(),
                     "persistentVolume": {
+                        # r1: one replica is enough for a rebuildable cache, and
+                        # a second copy would put pve2's spindle to work for it.
                         "data": {
                             "enabled": True,
                             "size": "1Gi",
-                            "storageClassName": "linstor-r2-snap",
+                            "storageClassName": "linstor-r1-snap",
                         },
                         "config": {
                             "enabled": True,
                             "size": "128Mi",
-                            "storageClassName": "linstor-r2-snap",
+                            "storageClassName": "linstor-r1-snap",
                         },
                     },
                     "affinity": WORKERS_ONLY_AFFINITY,
@@ -218,7 +222,10 @@ def register(control_plane_tolerations):
                 }
             }
         },
-        opts=ResourceOptions(depends_on=[bouncer_key, release]),
+        # Only the key Secret: gating this on the release left every router
+        # unattached while the release was still rolling, and the plugin fails
+        # open anyway when the LAPI is not up yet.
+        opts=ResourceOptions(depends_on=[bouncer_key]),
     )
 
     # Registry pull secret: this repo's CI builds and pushes the bouncer image.
