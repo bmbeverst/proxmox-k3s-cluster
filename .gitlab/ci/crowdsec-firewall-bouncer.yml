@@ -63,7 +63,7 @@ container_scanning:crowdsec-firewall-bouncer:
 # No NET_ADMIN in CI: prove the entrypoint renders and the binary runs.
 smoke:crowdsec-firewall-bouncer:
   stage: smoke
-  image: quay.io/containers/podman:v5.8.9-immutable
+  image: quay.io/containers/podman:v6.2.1-immutable
   rules:
     - if: $CI_PIPELINE_SOURCE == "push"
       changes:

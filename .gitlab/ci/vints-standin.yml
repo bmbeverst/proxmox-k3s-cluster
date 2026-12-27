@@ -64,7 +64,7 @@ container_scanning:standin:
 # Smoke: hold a waiting client, filter scans, count from real clients only.
 smoke:standin:
   stage: smoke
-  image: quay.io/containers/podman:v5.8.9-immutable
+  image: quay.io/containers/podman:v6.2.1-immutable
   rules:
     - if: $CI_PIPELINE_SOURCE == "push"
       changes:
