@@ -299,6 +299,17 @@ groups:
             LINSTOR turned the volume into an error device; whatever uses it is
             about to fail its writes and be evicted.
 
+      - alert: CrowdsecLapiDown
+        expr: up{job="crowdsec"} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CrowdSec LAPI is not being scraped"
+          description: >-
+            Bouncers keep serving cached decisions, but no new bans or
+            community blocklists arrive while the LAPI is down.
+
   - name: backups
     rules:
       - alert: BackupStale

@@ -1512,6 +1512,32 @@ vmsingle = k8s.helm.v3.Release(
                                     },
                                 ],
                             },
+                            # CrowdSec LAPI: decision and bouncer counts.
+                            {
+                                "job_name": "crowdsec",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "endpoints",
+                                        "namespaces": {"names": ["crowdsec"]},
+                                    }
+                                ],
+                                "relabel_configs": [
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_service_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "crowdsec-service",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_endpoint_port_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "metrics",
+                                    },
+                                ],
+                            },
                         ],
                     },
                 },
