@@ -500,6 +500,20 @@ ports:
 )
 
 
+# One eviction at a time: with Local policy the VIP holder must keep a replica.
+traefik_pdb = k8s.policy.v1.PodDisruptionBudget(
+    "traefik-pdb",
+    metadata={"name": "traefik", "namespace": "kube-system"},
+    spec=k8s.policy.v1.PodDisruptionBudgetSpecArgs(
+        max_unavailable=1,
+        selector=k8s.meta.v1.LabelSelectorArgs(
+            match_labels={"app.kubernetes.io/name": "traefik"}
+        ),
+    ),
+    opts=ResourceOptions(depends_on=[traefik_config]),
+)
+
+
 # Piraeus operator first
 piraeus_operator = k8s.helm.v3.Release(
     "piraeus-operator",
