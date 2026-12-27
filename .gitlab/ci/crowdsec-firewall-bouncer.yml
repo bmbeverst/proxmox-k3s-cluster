@@ -1,4 +1,4 @@
-# CrowdSec firewall bouncer image; the DaemonSet lives in infra-apps.
+# Image for the infra-apps DaemonSet.
 build:crowdsec-firewall-bouncer:
   stage: build
   image: quay.io/containers/buildah:v1.46.1-immutable
@@ -60,8 +60,7 @@ container_scanning:crowdsec-firewall-bouncer:
         - .gitlab/ci/crowdsec-firewall-bouncer.yml
     - when: never
 
-# The binary cannot touch nftables without NET_ADMIN, so the smoke only proves
-# the image starts: entrypoint renders the config, then `--version` short-circuits.
+# No NET_ADMIN in CI: prove the entrypoint renders and the binary runs.
 smoke:crowdsec-firewall-bouncer:
   stage: smoke
   image: quay.io/containers/podman:v5.8.9-immutable

@@ -1,13 +1,4 @@
-"""CrowdSec: LAPI + agent reading Traefik logs, ingress and node bouncers.
-
-- LAPI keeps SQLite on `linstor-r2-snap`; one replica, no shared DB here.
-- The agent runs everywhere (Traefik lives on the control-plane) and tails the
-  pod log files, so Traefik must write access logs for anything to be parsed.
-- Bouncer keys reach the LAPI from a Secret; the middleware reads its key from
-  a Secret too, so no credential sits in a CR spec or the release values.
-- The firewall bouncer runs on the workers: the internet-facing port is the
-  game's TCP/UDP VIP, which no HTTP bouncer can see.
-"""
+"""CrowdSec on k3s: LAPI + log agent, Traefik bouncer, node firewall bouncer."""
 
 import base64
 import json
@@ -36,14 +27,11 @@ FIREWALL_BOUNCER_IMAGE = (
 PULL_SECRET = "crowdsec-regcred"
 
 NAMESPACE = "crowdsec"
-# Only the ingress speaks HTTP, so it is the only log source worth parsing.
 ACQUISITION = [
     {"namespace": "kube-system", "podName": "traefik-*", "program": "traefik"},
 ]
-# One collection: it pulls the Traefik parser plus the HTTP scenario packs.
 COLLECTIONS = "crowdsecurity/traefik"
-# The middleware lives in kube-system; static (entrypoint) references need the
-# namespace prefix because Traefik appends it internally.
+# Static references need the namespace prefix Traefik adds internally.
 BOUNCER_MIDDLEWARE = "crowdsec-bouncer"
 BOUNCER_MIDDLEWARE_REF = f"kube-system-{BOUNCER_MIDDLEWARE}@kubernetescrd"
 KEYS_SECRET = "crowdsec-keys"
@@ -51,13 +39,11 @@ BOUNCER_KEY_SECRET = "crowdsec-bouncer-key"
 ENROLL_INSTANCE_NAME = "lenatin-k3s"
 ENROLL_TAGS = "k8s linux k3s homelab"
 LAPI_URL = f"crowdsec-service.{NAMESPACE}.svc.cluster.local:8080"
-# StreamBouncer config wants a scheme and a trailing slash.
 LAPI_API_URL = f"http://{LAPI_URL}/"
 
 _cfg = pulumi.Config()
 _ENROLL_KEY = _cfg.get_secret("crowdsecEnrollKey")
 
-# Workers only: the linstor-r2 replica is local there, so no DRBD write hops.
 WORKERS_ONLY_AFFINITY = {
     "nodeAffinity": {
         "requiredDuringSchedulingIgnoredDuringExecution": {
@@ -140,8 +126,7 @@ def register(control_plane_tolerations):
         "crowdsec",
         k8s.helm.v3.ReleaseArgs(
             chart="crowdsec",
-            # Pinned: the chart names the LAPI Service after the release, and the
-            # bouncers address it as `crowdsec-service`.
+            # Pinned: the LAPI Service is named after the release.
             name="crowdsec",
             version=_chart_deps["crowdsec"]["version"],
             namespace=NAMESPACE,
@@ -153,8 +138,7 @@ def register(control_plane_tolerations):
                 "container_runtime": "containerd",
                 "lapi": {
                     "replicas": 1,
-                    # Pinned: a re-render would otherwise rotate the identity
-                    # every agent and bouncer is registered against.
+                    # Pinned: re-renders must not rotate agent/bouncer identity.
                     "secrets": {
                         "csLapiSecret": _cfg.require_secret("crowdsecLapiSecret"),
                         "registrationToken": _cfg.require_secret(
@@ -163,8 +147,6 @@ def register(control_plane_tolerations):
                     },
                     "env": _lapi_env(),
                     "persistentVolume": {
-                        # r1: one replica is enough for a rebuildable cache, and
-                        # a second copy would put pve2's spindle to work for it.
                         "data": {
                             "enabled": True,
                             "size": "1Gi",
@@ -197,8 +179,7 @@ def register(control_plane_tolerations):
         opts=ResourceOptions(depends_on=[namespace, keys]),
     )
 
-    # Traefik reads plugin config from Secrets by reference, so the key never
-    # appears in the Middleware. Secret must live in the Middleware namespace.
+    # Key by reference, so it never lands in the Middleware spec.
     bouncer_key = k8s.core.v1.Secret(
         BOUNCER_KEY_SECRET,
         metadata={"name": BOUNCER_KEY_SECRET, "namespace": "kube-system"},
@@ -214,7 +195,6 @@ def register(control_plane_tolerations):
             "plugin": {
                 "crowdsec-bouncer": {
                     "enabled": True,
-                    # stream: decisions are cached, not fetched per request.
                     "crowdsecMode": "stream",
                     "crowdsecLapiScheme": "http",
                     "crowdsecLapiHost": LAPI_URL,
@@ -222,13 +202,10 @@ def register(control_plane_tolerations):
                 }
             }
         },
-        # Only the key Secret: gating this on the release left every router
-        # unattached while the release was still rolling, and the plugin fails
-        # open anyway when the LAPI is not up yet.
+        # Not gated on the release: a missing middleware drops every router.
         opts=ResourceOptions(depends_on=[bouncer_key]),
     )
 
-    # Registry pull secret: this repo's CI builds and pushes the bouncer image.
     registry_creds = k8s.core.v1.Secret(
         PULL_SECRET,
         metadata={"name": PULL_SECRET, "namespace": NAMESPACE},
@@ -242,8 +219,7 @@ def register(control_plane_tolerations):
         opts=ResourceOptions(depends_on=[namespace]),
     )
 
-    # Node-level bans. A ban is per node, so this only runs where the game VIP is
-    # answered - kube-vip on the workers - and covers TCP and UDP alike.
+    # Per-node bans, where the game VIP is answered.
     k8s.apps.v1.DaemonSet(
         "crowdsec-firewall-bouncer",
         metadata={"name": "crowdsec-firewall-bouncer", "namespace": NAMESPACE},
@@ -254,7 +230,7 @@ def register(control_plane_tolerations):
             template=k8s.core.v1.PodTemplateSpecArgs(
                 metadata={"labels": {"app": "crowdsec-firewall-bouncer"}},
                 spec=k8s.core.v1.PodSpecArgs(
-                    # The bans must land in the node's nftables, not a pod netns.
+                    # Bans must land in the node's netns.
                     host_network=True,
                     dns_policy="ClusterFirstWithHostNet",
                     image_pull_secrets=[

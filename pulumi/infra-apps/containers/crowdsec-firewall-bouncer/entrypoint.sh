@@ -1,6 +1,5 @@
 #!/bin/sh
-# Render the bouncer config from env, then run it in the foreground.
-# nftables mode writes through netlink: the pod needs NET_ADMIN on the host netns.
+# Needs NET_ADMIN in the host netns: nftables goes over netlink.
 set -eu
 
 : "${API_URL:?API_URL is required}"

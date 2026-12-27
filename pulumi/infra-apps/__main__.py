@@ -471,7 +471,7 @@ resources:
     memory: 112Mi
   limits:
     memory: 256Mi
-# crowdsec reads these; without access logs nothing is parsed.
+# crowdsec parses these.
 accessLog:
   enabled: true
   format: common
@@ -480,7 +480,7 @@ experimental:
     crowdsec-bouncer:
       moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
       version: v1.8.1
-# Entrypoint-level, so every router is covered without per-route wiring.
+# Entrypoint-level: covers every router.
 ports:
   web:
     http:
@@ -1512,7 +1512,6 @@ vmsingle = k8s.helm.v3.Release(
                                     },
                                 ],
                             },
-                            # CrowdSec LAPI: decision and bouncer counts.
                             {
                                 "job_name": "crowdsec",
                                 "kubernetes_sd_configs": [
@@ -1803,8 +1802,7 @@ subnet_router = CustomResource(
     opts=ResourceOptions(depends_on=[tailscale_operator]),
 )
 
-# Security engine + ingress bouncer; needs the control-plane tolerations to see
-# Traefik's logs, since the ingress runs on the servers.
+# Needs the CP tolerations: traefik logs live on the servers.
 crowdsec.register(CONTROL_PLANE_TOLERATIONS)
 # Dependency bot; independent of everything above.
 renovate.register()

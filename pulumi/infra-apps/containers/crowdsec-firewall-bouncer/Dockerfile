@@ -1,5 +1,4 @@
-# CrowdSec firewall bouncer for the workers: static Go binary, nftables through
-# netlink, so no iptables/nft binaries are needed at runtime.
+# Static binary; nftables goes through netlink, so no iptables/nft in the image.
 # renovate: datasource=github-releases depName=crowdsecurity/cs-firewall-bouncer
 ARG CFB_VERSION=v0.0.38
 
@@ -27,6 +26,5 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 COPY --from=fetch /usr/local/bin/crowdsec-firewall-bouncer \
     /usr/local/bin/crowdsec-firewall-bouncer
-# Renders the config from env at start; the bouncer stays in the foreground.
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
