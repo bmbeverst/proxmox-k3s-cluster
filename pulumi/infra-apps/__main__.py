@@ -1689,6 +1689,23 @@ kube_state_metrics = k8s.helm.v3.Release(
                                             },
                                         },
                                     },
+                                    # Cannot go stale like an Update CR.
+                                    {
+                                        "name": "pulumi_stack_last_update_state",
+                                        "help": "State of the stack's last update, 1 with the state as a label.",
+                                        "each": {
+                                            "type": "Info",
+                                            "info": {
+                                                "labelsFromPath": {
+                                                    "state": [
+                                                        "status",
+                                                        "lastUpdate",
+                                                        "state",
+                                                    ]
+                                                }
+                                            },
+                                        },
+                                    },
                                 ],
                             },
                             {

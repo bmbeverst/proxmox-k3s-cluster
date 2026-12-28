@@ -623,15 +623,16 @@ groups:
           description: The Stack object changed but no update covered that generation.
 
       - alert: PkoUpdateFailed
-        expr: kube_customresource_pulumi_update_condition{type="Failed"} == 1
+        # A leftover Update CR stays Failed forever.
+        expr: kube_customresource_pulumi_stack_last_update_state{state="failed"} == 1
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "A Pulumi update failed: {{ $labels.update }}"
+          summary: "The last Pulumi update for {{ $labels.stack }} failed"
           description: >-
-            A failed or aborted run; the next attempt may have succeeded. Delete the CR once
-            understood.
+            Retries back off exponentially and the state flips to succeeded, so this clears
+            itself. Check the permalink on the stack for the failed run.
 
       - alert: PkoCommitNotDeployed
         # 15m push vs 5m lookback: last_over_time is required.
