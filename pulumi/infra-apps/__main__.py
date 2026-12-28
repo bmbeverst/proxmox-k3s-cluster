@@ -1631,14 +1631,9 @@ kube_state_metrics = k8s.helm.v3.Release(
                         "resources": ["stacks"],
                         "verbs": ["list", "watch"],
                     },
-                    {
-                        "apiGroups": ["auto.pulumi.com"],
-                        "resources": ["updates"],
-                        "verbs": ["list", "watch"],
-                    },
                 ]
             },
-            # Stack/Update status is not exported by default.
+            # Stack status is not exported by default.
             "customResourceState": {
                 "enabled": True,
                 "config": {
@@ -1706,28 +1701,6 @@ kube_state_metrics = k8s.helm.v3.Release(
                                             },
                                         },
                                     },
-                                ],
-                            },
-                            {
-                                "groupVersionKind": {
-                                    "group": "auto.pulumi.com",
-                                    "version": "v1alpha1",
-                                    "kind": "Update",
-                                },
-                                "labelsFromPath": {"update": ["metadata", "name"]},
-                                "metrics": [
-                                    {
-                                        "name": "pulumi_update_condition",
-                                        "help": "Update condition, 1 when true.",
-                                        "each": {
-                                            "type": "Gauge",
-                                            "gauge": {
-                                                "path": ["status", "conditions"],
-                                                "labelsFromPath": {"type": ["type"]},
-                                                "valueFrom": ["status"],
-                                            },
-                                        },
-                                    }
                                 ],
                             },
                         ]
