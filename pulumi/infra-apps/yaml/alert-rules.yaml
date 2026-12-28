@@ -562,21 +562,21 @@ groups:
           description: >-
             Uploads still queue, but thumbnails, ML jobs and nightly tasks stop.
 
-      - alert: ImmichJobFailures
+      - alert: ImmichMlQueueStalled
+        # active>0 for a full hour is 0.03% of minutes: a job that never finishes.
         expr: >-
-          (immich_jobs_smart_search_failed_total
-          - immich_jobs_smart_search_failed_total offset 30m) > 5
-          or (immich_jobs_asset_detect_faces_failed_total
-          - immich_jobs_asset_detect_faces_failed_total offset 30m) > 5
-        for: 10m
+          (max_over_time(immich_queues_face_detection_active[1h]) > 0
+          and on() sum(increase(immich_jobs_asset_detect_faces_success_total[1h])) == 0)
+          or (max_over_time(immich_queues_facial_recognition_active[1h]) > 0
+          and on() sum(increase(immich_jobs_facial_recognition_queue_all_success_total[1h])) == 0)
+        for: 1h
         labels:
           severity: warning
         annotations:
-          summary: Immich ML jobs are failing
+          summary: An Immich ML queue has held a job over an hour without finishing
           description: >-
-            A run of failures means the ML server is down, not that one asset was
-            odd. Failed jobs are never retried; the backlog is cleared with
-            Administration -> Jobs -> Missing.
+            Face detection or clustering is stuck, usually on a database lock; a restart of
+            immich-microservices lets the queue drain.
 
   # PKO applies pushes; these fire when it stops.
   - name: pulumi
