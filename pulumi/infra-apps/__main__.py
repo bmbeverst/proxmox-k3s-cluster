@@ -1201,12 +1201,11 @@ vmsingle = k8s.helm.v3.Release(
                                     {
                                         "source_labels": ["__name__"],
                                         "action": "keep",
-                                        # Only what KRR actually queries
+                                        # Only what KRR queries, plus ContainerOOMImminent.
                                         "regex": (
                                             "container_cpu_usage_seconds_total"
                                             "|container_memory_working_set_bytes"
-                                            "|container_network_transmit_bytes_total"
-                                            "|container_network_receive_bytes_total"
+                                            "|container_start_time_seconds"
                                             "|container_fs_writes_bytes_total"
                                             "|container_fs_reads_bytes_total"
                                         ),
@@ -1440,12 +1439,13 @@ vmsingle = k8s.helm.v3.Release(
                                         "action": "keep",
                                         "regex": "controller",
                                     },
-                                    # The controller pod exposes the health port too; only
-                                    # 9402 serves /metrics (9403 answers 404).
+                                    # 9403 has no port name and 404s /metrics.
                                     {
-                                        "source_labels": ["__address__"],
+                                        "source_labels": [
+                                            "__meta_kubernetes_endpoint_port_name"
+                                        ],
                                         "action": "keep",
-                                        "regex": ":9402$",
+                                        "regex": "http-metrics",
                                     },
                                     {
                                         "action": "labelmap",
