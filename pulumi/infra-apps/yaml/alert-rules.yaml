@@ -266,7 +266,7 @@ groups:
         expr: >-
           increase(kube_pod_container_status_restarts_total{
             namespace="piraeus-datastore",pod=~"linstor-satellite.*"
-          }[1h]) > 0
+          }[15m]) > 0
         for: 5m
         labels:
           severity: warning
