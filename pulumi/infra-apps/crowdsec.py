@@ -88,7 +88,16 @@ def _lapi_env():
                 "name": "ENROLL_KEY",
                 "valueFrom": _secret_key_ref(KEYS_SECRET, "ENROLL_KEY"),
             },
-            {"name": "ENROLL_INSTANCE_NAME", "value": ENROLL_INSTANCE_NAME},
+            # Pod name makes the console name unique per enrollment, so a rebuilt
+            # engine never hides behind the old one's name.
+            {
+                "name": "POD_NAME",
+                "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}},
+            },
+            {
+                "name": "ENROLL_INSTANCE_NAME",
+                "value": f"{ENROLL_INSTANCE_NAME}-$(POD_NAME)",
+            },
             {"name": "ENROLL_TAGS", "value": ENROLL_TAGS},
         ]
     return env
