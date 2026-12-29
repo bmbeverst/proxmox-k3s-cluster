@@ -48,6 +48,8 @@ PASEO_SCALEDOWN_SECONDS = 7200
 PASEO_REPOS = [
     "https://gitlab.com/proxmox-k3s/proxmox-k3s-cluster.git",
     "https://gitlab.com/Reed-DRB/galactic-phos.git",
+    "https://gitlab.com/drakphos-creations-group/website.git",
+    "https://gitlab.com/drakphos-creations-group/drakphos-creations-project.git",
 ]
 PASEO_WORKSPACE = "/workspace"
 # Clone lives one level down.
