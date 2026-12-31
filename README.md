@@ -78,7 +78,7 @@ The project uses Pyinfra to orchestrate the deployment of k3s across multiple Fl
 
 Run deployments from `pyinfra/`: `group_data/all.py` reads `.vault_pass` relative to the working directory.
 
-```
+```bash
 cd pyinfra
 uv run --group infra pyinfra inventory.py install_node_exporter.py --limit pve_hosts
 ```

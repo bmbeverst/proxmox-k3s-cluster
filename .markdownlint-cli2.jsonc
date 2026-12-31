@@ -1,0 +1,9 @@
+// Same shape as .yamllint.yaml: the default rules, minus what this repo does on purpose.
+{
+  "config": {
+    // Prose is not wrapped; reflowing Markdown changes diffs, not meaning.
+    "MD013": false,
+    // Tables are written compact (|---|), which MD060 would rewrite wholesale.
+    "MD060": false
+  }
+}

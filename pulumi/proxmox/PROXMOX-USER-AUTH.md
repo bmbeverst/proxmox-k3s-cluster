@@ -1,6 +1,6 @@
 # Proxmox User + Password Auth for Pulumi
 
-How to create the Proxmox VE user + password that Pulumi uses 
+How to create the Proxmox VE user + password that Pulumi uses
 Run the PVE commands on the **host** as `root@pam`
 
 ## 1. Create the Pulumi user (optional if it already exists)
@@ -51,9 +51,11 @@ pveum acl modify /storage/data_dir -user pulumi@pve -role Pulumi-VM
 ```
 
 > Simpler alternative (whole cluster, still capability-restricted):
+>
 > ```bash
 > pveum acl modify / -user pulumi@pve -role Pulumi-VM
 > ```
+>
 
 ## 5. Store the credentials (your workstation -> Pulumi)
 

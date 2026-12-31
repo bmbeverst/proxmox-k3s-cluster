@@ -57,3 +57,10 @@ repos:
         language: system
         files: ^pulumi/my-apps/containers/paseo/plugins/paseo-ops-panel/
         pass_filenames: false
+      # Built on first use into the pre-commit cache, so the project gains no npm dependency.
+      - id: markdownlint
+        name: markdownlint-cli2
+        entry: markdownlint-cli2
+        language: node
+        additional_dependencies: ["markdownlint-cli2@0.20.0"]
+        types: [markdown]
