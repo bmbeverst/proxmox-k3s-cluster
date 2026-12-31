@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""panel-idle - idle screen saver for the 3.5\" SPI panel (Tontec/MZ61581).
+
+The mz61581-touchkio-pwm overlay drives the backlight from PWM0 on GPIO18 through
+pwm-backlight, active low: brightness 0 is dark and max_brightness is full light.
+X runs on fbturbo/fbdev which ignores DPMS, so neither X nor the kernel blanks this
+panel. This daemon reads the touchscreen directly, sets brightness to 0 after
+IDLE_SECONDS of inactivity, and restores the previous level on the first touch.
+
+While dark the touch device is grabbed (EVIOCGRAB) so the wake-up tap is not
+delivered to the kiosk browser - otherwise the first tap would also click
+whatever is at that position in the dashboard.
+
+A dark backlight alone still leaves a static image on the LCD (image retention
+comes from the liquid crystal staying polarised, not from the light), so the
+daemon also blanks the screen itself through /usr/local/bin/panel-screen: stop
+the two programs that draw on this session (pcmanfm's desktop window and the
+lxpanel taskbar), zero the framebuffer, and start them again on wake so the
+screen is repainted from scratch. VT switching does not work here - the getty
+autostart draws a login prompt on any VT that is switched to, and with no getty
+the framebuffer just keeps the X image.
+"""
+import fcntl
+import os
+import select
+import signal
+import struct
+import subprocess
+import sys
+import time
+
+BACKLIGHT = "/sys/class/backlight/backlight/brightness"
+IDLE_SECONDS = int(os.environ.get("PANEL_IDLE_SECONDS", "300"))
+TOUCH_NAME = "ADS7846"
+EVENT_SIZE = struct.calcsize("llHHi")  # 24 bytes on aarch64
+EVIOCGRAB = 0x40044590  # _IOW('E', 0x90, int)
+SWALLOW_SECONDS = 0.5  # keep the whole wake tap private
+PANEL_SCREEN = "/usr/local/bin/panel-screen"  # black | restore
+
+LIT_BRIGHTNESS = 4095  # replaced by the level at startup
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def screen(mode):
+    try:
+        subprocess.run([PANEL_SCREEN, mode], check=False, timeout=10)
+    except (OSError, subprocess.SubprocessError) as err:
+        log(f"panel-screen {mode} failed: {err}")
+
+
+def find_touchscreen():
+    try:
+        with open("/proc/bus/input/devices") as fh:
+            blocks = fh.read().split("\n\n")
+    except OSError:
+        return None
+    for block in blocks:
+        if TOUCH_NAME not in block:
+            continue
+        for line in block.splitlines():
+            if line.startswith("H: Handlers="):
+                for handler in line.split("=", 1)[1].split():
+                    if handler.startswith("event"):
+                        return "/dev/input/" + handler
+    return None
+
+
+def backlight(on):
+    value = LIT_BRIGHTNESS if on else 0
+    try:
+        with open(BACKLIGHT, "w") as fh:
+            fh.write(f"{value}\n")
+    except OSError as err:
+        log(f"backlight write {value} failed: {err}")
+
+
+def grab(fd, on):
+    try:
+        fcntl.ioctl(fd, EVIOCGRAB, 1 if on else 0)
+    except OSError as err:
+        log(f"EVIOCGRAB {'on' if on else 'off'} failed: {err}")
+
+
+def main():
+    global LIT_BRIGHTNESS
+    try:
+        with open(BACKLIGHT) as fh:
+            LIT_BRIGHTNESS = int(fh.read().strip()) or 4095
+    except (OSError, ValueError) as err:
+        log(f"cannot read {BACKLIGHT}: {err}, assuming {LIT_BRIGHTNESS}")
+
+    dev = find_touchscreen() or "/dev/input/event2"
+    fd = os.open(dev, os.O_RDONLY | os.O_NONBLOCK)
+    log(
+        f"watching {dev}, idle timeout {IDLE_SECONDS}s, lit brightness {LIT_BRIGHTNESS}"
+    )
+
+    stop = False
+
+    def _stop(*_args):
+        nonlocal stop
+        stop = True
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, _stop)
+
+    dark = False
+    backlight(True)
+    last = time.monotonic()
+
+    while not stop:
+        if dark:
+            timeout = 1.0
+        else:
+            timeout = max(0.2, min(1.0, (last + IDLE_SECONDS) - time.monotonic()))
+        readable, _, _ = select.select([fd], [], [], timeout)
+
+        if readable:
+            try:
+                data = os.read(fd, EVENT_SIZE * 32)
+            except BlockingIOError:
+                data = b""
+            except OSError as err:
+                log(f"read failed: {err}")
+                time.sleep(1)
+                continue
+            if (
+                data
+            ):  # a readable fd without data is not a touch: do not postpone the idle timer
+                last = time.monotonic()
+            if dark and data:
+                screen("restore")
+                backlight(True)
+                deadline = time.monotonic() + SWALLOW_SECONDS
+                while time.monotonic() < deadline:
+                    try:
+                        os.read(fd, EVENT_SIZE * 64)
+                    except (BlockingIOError, OSError):
+                        time.sleep(0.02)
+                grab(fd, False)
+                dark = False
+                last = time.monotonic()
+                log("touch -> backlight on")
+            continue
+
+        if not dark and (time.monotonic() - last) >= IDLE_SECONDS:
+            grab(fd, True)
+            backlight(False)
+            screen("black")
+            dark = True
+            log(f"idle {IDLE_SECONDS}s -> backlight off, screen black")
+
+    if dark:
+        grab(fd, False)
+    screen("restore")
+    backlight(True)
+    os.close(fd)
+    log("stopped, backlight on")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:  # keep the unit log useful
+        log(f"fatal: {exc}")
+        screen("restore")
+        backlight(True)
+        sys.exit(1)

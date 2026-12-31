@@ -1,0 +1,13 @@
+[Unit]
+Description=Panel idle: backlight off and whole screen black after inactivity
+Documentation=file:/home/brooks/Documents/aiNotes/proxmox-k3s-cluster/pi-panel-idle-2026-12-29.md
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/panel-idle
+Environment=PANEL_IDLE_SECONDS=60
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

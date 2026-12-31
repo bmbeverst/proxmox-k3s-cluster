@@ -1,0 +1,45 @@
+#!/bin/bash
+# panel-screen black|restore - uniform black frame for the idle screen.
+# X runs on fbdev without any power management, so "black" = freeze the programs
+# that draw (pcmanfm, the lxpanel taskbar, and TouchKio's renderers) and then
+# zero the framebuffer; nothing is left to repaint it. "restore" unfreezes them
+# and forces a full repaint with xrefresh. Freezing instead of killing keeps the
+# session's tray icons and network popups from re-firing on every wake.
+#
+# TouchKio is stopped per-role, not as a whole process tree: only the
+# "--type=renderer" children are frozen, because they are where the CPU goes.
+# Its browser and network processes stay running so the MQTT keepalive and the
+# 60 s state publish continue - HA keeps live kiosk entities while the panel
+# sleeps instead of seeing the retained "Terminated" last will.
+set -u
+
+FB=/dev/fb0
+DISP=:0
+SESSION_USER=brooks
+SESSION_XAUTH=/home/brooks/.Xauthority
+CLIENTS="pcmanfm lxpanel-pi"
+# Anchored to the binary path so it cannot match an unrelated process (e.g. a
+# shell whose command line merely mentions "type=renderer").
+KIOSK_RENDERERS="^/usr/lib/touchkio/touchkio --type=renderer"
+
+as_user() {
+    runuser -u "$SESSION_USER" -- env DISPLAY="$DISP" XAUTHORITY="$SESSION_XAUTH" "$@"
+}
+
+case "${1:-}" in
+black)
+    for c in $CLIENTS; do pkill -STOP -x "$c" 2>/dev/null; done
+    pkill -STOP -f -- "$KIOSK_RENDERERS" 2>/dev/null
+    sleep 0.3
+    dd if=/dev/zero of="$FB" bs=4096 count=75 status=none 2>/dev/null
+    ;;
+restore)
+    for c in $CLIENTS; do pkill -CONT -x "$c" 2>/dev/null; done
+    pkill -CONT -f -- "$KIOSK_RENDERERS" 2>/dev/null
+    as_user xrefresh >/dev/null 2>&1
+    ;;
+*)
+    echo "usage: $0 black|restore" >&2
+    exit 2
+    ;;
+esac
