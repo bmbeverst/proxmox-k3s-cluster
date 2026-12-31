@@ -9,10 +9,17 @@ This listener is reachable from the internet, so every resource a client can mak
 capped, and a client only counts toward a wake once it has behaved like a client
 rather than a port scan: a UDP burst, a protobuf handshake, or a connection that is
 still open after WAKE_HOLD_SECONDS.
+
+Every client event is also written to stdout as one Cilium-Gateway-shaped JSON
+access-log line, so CrowdSec parses this port with the format it parses for a
+Gateway. A failed attempt only becomes a 403 once a client is past
+SCAN_REPORT_AFTER of them, and its path carries the attempt number, so one probe
+never reads as an attack while a scanner still fills the http-probing bucket.
 """
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import signal
@@ -51,6 +58,12 @@ TCP_CLIENT_HELLO_SECONDS = _env_int("TCP_CLIENT_HELLO_SECONDS", 5)
 TCP_CONNECT_ATTEMPT_SECONDS = _env_int("TCP_CONNECT_ATTEMPT_SECONDS", 3)
 TCP_CONNECT_DEADLINE_SECONDS = _env_int("TCP_CONNECT_DEADLINE_SECONDS", 150)
 HTTP_READ_TIMEOUT_SECONDS = _env_int("HTTP_READ_TIMEOUT_SECONDS", 5)
+# Failed attempts from one client before its access-log line becomes a 503.
+SCAN_REPORT_AFTER = max(0, _env_int("SCAN_REPORT_AFTER", 5))
+# A failure counter is dropped this long after a client's last failure.
+FAILURE_TTL_SECONDS = _env_int("FAILURE_TTL_SECONDS", 600)
+# Hard cap on tracked clients: this listener is reachable from the internet.
+MAX_TRACKED_CLIENTS = _env_int("MAX_TRACKED_CLIENTS", 4096)
 
 log = logging.getLogger("standin")
 
@@ -71,6 +84,9 @@ _CAPS = {
 }
 _live = {"udp": 0, "tcp": 0}
 _live_per_client = {"udp": {}, "tcp": {}}
+
+# Failed attempts per client ip: ip -> (count, last_seen).
+_failures = {}
 
 target = None  # (ip, port) of the server, refreshed by the resolver
 
@@ -94,6 +110,72 @@ def _release(kind, client_ip):
         _live_per_client[kind][client_ip] = used
     else:
         _live_per_client[kind].pop(client_ip, None)
+
+
+def _start_time():
+    """Envoy's %START_TIME% shape, e.g. 2026-12-31T02:14:07.123Z."""
+    now = time.time()
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now))
+    return f"{stamp}.{int(now % 1 * 1000):03d}Z"
+
+
+def _access_line(client, proto, status, path):
+    """One access-log line per client event, in Cilium's default JSON shape.
+
+    Cilium's key names stay as they are, and the names the hub's envoy parser
+    reads sit next to them: without downstream_remote_address it finds no source_ip.
+    """
+    ip, port = client[0], client[1]
+    user_agent = "vintagestory-client"  # never empty: empty UAs match a bad-UA scenario
+    entry = {
+        "start_time": _start_time(),
+        "method": "CONNECT" if proto == "tcp" else "DATAGRAM",
+        "path": path,
+        "protocol": proto.upper(),
+        "response_code": status,
+        "response_flags": "-",
+        "bytes_received": 0,
+        "bytes_sent": 0,
+        "duration": 0,
+        "authority": "vints-standin",
+        "upstream_host": "-",
+        "upstream_service_time": "-",
+        "request_id": "",
+        "user_agent": user_agent,
+        "x_forwarded_for": ip,
+        "x-envoy-origin-path": path,
+        ":authority": "vints-standin",
+        "user-agent": user_agent,
+        "downstream_remote_address": f"{ip}:{port}",
+    }
+    print(json.dumps(entry), flush=True)
+
+
+def _prune_failures(now):
+    """Forget clients that stopped failing."""
+    for ip, (_, last_seen) in list(_failures.items()):
+        if now - last_seen > FAILURE_TTL_SECONDS:
+            del _failures[ip]
+
+
+def _failed_attempt(client, proto, verdict):
+    """Count one failed attempt, and report a 403 only past SCAN_REPORT_AFTER."""
+    ip = client[0]
+    at_cap = ip not in _failures and len(_failures) >= MAX_TRACKED_CLIENTS
+    if at_cap:
+        _prune_failures(time.monotonic())
+        if len(_failures) >= MAX_TRACKED_CLIENTS:
+            return  # at the cap: forget the client instead of growing without bound
+    count = _failures.get(ip, (0, 0.0))[0] + 1
+    _failures[ip] = (count, time.monotonic())
+    if count > SCAN_REPORT_AFTER:
+        # Attempt number in the path: http-probing counts distinct paths.
+        _access_line(client, proto, 403, f"/game/{proto}/{verdict}/{count}")
+
+
+def _client_ok(client, proto):
+    """Report a client that behaved like a client."""
+    _access_line(client, proto, 200, f"/game/{proto}/accept")
 
 
 async def _resolve_target(stop):
@@ -183,6 +265,7 @@ class UdpRelays:
             relay = None
         if relay is None:
             if not _acquire("udp", client[0]):
+                _failed_attempt(client, "udp", "reject")
                 return None
             try:
                 relay = UdpRelay(client, self.server)
@@ -195,11 +278,14 @@ class UdpRelays:
         relay.packets += 1
         if relay.packets == WAKE_MIN_PACKETS:
             wake_events["udp"] += 1
+            _client_ok(client, "udp")
         return relay
 
     def expire(self, idle):
         for client, relay in list(self.relays.items()):
             if relay.closed or time.monotonic() - relay.last_seen > idle:
+                if relay.packets < WAKE_MIN_PACKETS:
+                    _failed_attempt(client, "udp", "probe")
                 relay.close()
                 del self.relays[client]
 
@@ -224,10 +310,11 @@ class UdpListener(asyncio.DatagramProtocol):
         log.debug("udp listener error: %s", exc)
 
 
-async def _expire_udp_flows(listener):
+async def _expire_state(listener):
     while True:
         await asyncio.sleep(UDP_IDLE_SECONDS / 2)
         listener.relays.expire(UDP_IDLE_SECONDS)
+        _prune_failures(time.monotonic())
 
 
 async def _read_client_hello(reader):
@@ -294,10 +381,11 @@ async def _pipe(src, dst):
 
 async def handle_tcp(reader, writer):
     """Count the connection once it behaves like a client, then forward it."""
-    client = writer.get_extra_info("peername")
-    ip = client[0] if client else "unknown"
+    client = writer.get_extra_info("peername") or ("unknown", 0)
+    ip = client[0]
     packets["tcp"] += 1
     if not _acquire("tcp", ip):
+        _failed_attempt(client, "tcp", "reject")
         writer.close()
         with contextlib.suppress(OSError):
             await writer.wait_closed()
@@ -306,11 +394,13 @@ async def handle_tcp(reader, writer):
         first = await _read_client_hello(reader)
         if first is None:
             # Silence is a scan or an abandoned click: hold no server awake for it.
+            _failed_attempt(client, "tcp", "scan")
             return
         started = time.monotonic()
         counted = _looks_like_client(first)
         if counted:
             wake_events["tcp"] += 1
+            _client_ok(client, "tcp")
             log.info("client %s sent a handshake: counting a wake", client)
 
         def on_wait():
@@ -320,6 +410,7 @@ async def handle_tcp(reader, writer):
             if not counted and time.monotonic() - started >= WAKE_HOLD_SECONDS:
                 counted = True
                 wake_events["tcp"] += 1
+                _client_ok(client, "tcp")
                 log.info("client %s stayed: counting a wake", client)
 
         if target is None:
@@ -328,6 +419,7 @@ async def handle_tcp(reader, writer):
             if not counted:
                 counted = True
                 wake_events["tcp"] += 1
+                _client_ok(client, "tcp")
             forward_errors["tcp"] += 1
             return
         upstream, reason = await _connect_upstream(client, reader, writer, on_wait)
@@ -337,6 +429,8 @@ async def handle_tcp(reader, writer):
                 # hangs up never woke anything, so it is not an abandoned wake.
                 if counted:
                     abandoned["tcp"] += 1
+                else:
+                    _failed_attempt(client, "tcp", "scan")
             else:
                 forward_errors["tcp"] += 1
             return
@@ -392,6 +486,9 @@ def _render_metrics():
         "# HELP vints_standin_udp_flows Upstream UDP flows open.",
         "# TYPE vints_standin_udp_flows gauge",
         f"vints_standin_udp_flows {_live['udp']}",
+        "# HELP vints_standin_tracked_clients Clients holding a failed-attempt count.",
+        "# TYPE vints_standin_tracked_clients gauge",
+        f"vints_standin_tracked_clients {len(_failures)}",
     ]
     return "\n".join(lines) + "\n"
 
@@ -458,7 +555,7 @@ async def main():
     tasks = [
         asyncio.create_task(tcp.serve_forever()),
         asyncio.create_task(http.serve_forever()),
-        asyncio.create_task(_expire_udp_flows(listener)),
+        asyncio.create_task(_expire_state(listener)),
         asyncio.create_task(_resolve_target(stop)),
     ]
     await stop.wait()

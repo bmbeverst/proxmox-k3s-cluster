@@ -29,8 +29,11 @@ PULL_SECRET = "crowdsec-regcred"
 NAMESPACE = "crowdsec"
 ACQUISITION = [
     {"namespace": "kube-system", "podName": "traefik-*", "program": "traefik"},
+    # The game stand-in writes Cilium-Gateway-shaped JSON, and the hub's envoy
+    # parser only looks at lines labelled program 'envoy'.
+    {"namespace": "vintagestory", "podName": "vints-standin-*", "program": "envoy"},
 ]
-COLLECTIONS = "crowdsecurity/traefik"
+COLLECTIONS = "crowdsecurity/traefik,yanis-kouidri/envoy"
 # Static references need the namespace prefix Traefik adds internally.
 BOUNCER_MIDDLEWARE = "crowdsec-bouncer"
 BOUNCER_MIDDLEWARE_REF = f"kube-system-{BOUNCER_MIDDLEWARE}@kubernetescrd"

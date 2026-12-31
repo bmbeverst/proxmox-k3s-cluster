@@ -90,6 +90,34 @@ smoke:standin:
         podman exec smoke-standin python -c \
           "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(5);s.sendto(b'$1',('127.0.0.1',42420));print(s.recvfrom(65535)[0].decode())"
       }
+      # Access log: one Cilium-shaped JSON line per client event, and a 403 only
+      # after more than five failed attempts from the same client.
+      podman run -d --name smoke-threshold -e PORT=42421 \
+        -e TCP_CLIENT_HELLO_SECONDS=1 "$IMG" \
+        || die "could not start the threshold container"
+      silent() {
+        podman exec smoke-threshold python -c \
+          'import socket;s=socket.create_connection(("127.0.0.1",42421),5);s.close()'
+      }
+      count403() {
+        podman logs smoke-threshold 2>/dev/null | grep -c '"response_code": 403' || true
+      }
+      for _ in 1 2 3 4 5; do silent; done
+      sleep 2
+      n=$(count403)
+      [ "$n" -eq 0 ] || die "a 403 was logged before the sixth failed attempt (got $n)"
+      silent
+      sleep 2
+      n=$(count403)
+      [ "$n" -eq 1 ] || die "the sixth failed attempt did not log exactly one 403 (got $n)"
+      podman logs smoke-threshold 2>/dev/null \
+        | grep -q '"downstream_remote_address": "127.0.0.1:' \
+        || die "the access line carries no client address for the parser"
+      podman logs smoke-threshold 2>/dev/null \
+        | grep -q '"x-envoy-origin-path": "/game/tcp/scan/6"' \
+        || die "the access line carries no numbered request path for the parser"
+      podman rm -f smoke-threshold >/dev/null 2>&1 || true
+      echo "access log threshold OK"
       # The fake server listens on 14242, not on the real service name. A short hold
       # keeps the smoke quick; the shipped default is 5s.
       podman run -d --name smoke-standin -e VINTS_TARGET=127.0.0.1:14242 \
