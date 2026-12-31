@@ -1,12 +1,12 @@
 #!/bin/sh
-# Needs NET_ADMIN in the host netns: nftables goes over netlink.
+# Renders the bouncer config from env; distroless has no shell, so an init container runs this.
 set -eu
 
 : "${API_URL:?API_URL is required}"
 : "${API_KEY:?API_KEY is required}"
+: "${CONFIG_PATH:?CONFIG_PATH is required}"
 
-CONFIG=/tmp/crowdsec-firewall-bouncer.yaml
-cat > "$CONFIG" <<EOF
+cat > "$CONFIG_PATH" <<EOF
 mode: ${MODE:-nftables}
 update_frequency: ${UPDATE_FREQUENCY:-10s}
 log_mode: stdout
@@ -20,5 +20,3 @@ nftables_hooks:
   - input
   - forward
 EOF
-
-exec /usr/local/bin/crowdsec-firewall-bouncer -c "$CONFIG" "$@"

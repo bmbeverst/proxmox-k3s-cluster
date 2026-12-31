@@ -24,6 +24,13 @@ FIREWALL_BOUNCER_IMAGE = (
     f"{REGISTRY_IMAGE_ROOT}/crowdsec-firewall-bouncer"
     f":{_versions['crowdsec_firewall_bouncer_image_tag']}"
 )
+BUSYBOX_IMAGE = f"busybox:{_versions['busybox_image_tag']}"
+
+# Distroless has no shell, so the bouncer config is rendered by an init container from this file.
+with open(
+    os.path.join(os.path.dirname(__file__), "pod-scripts", "render-cfb-config.sh")
+) as f:
+    _RENDER_CFB_CONFIG = f.read()
 PULL_SECRET = "crowdsec-regcred"
 
 NAMESPACE = "crowdsec"
@@ -249,6 +256,14 @@ def register(control_plane_tolerations):
         opts=ResourceOptions(depends_on=[namespace]),
     )
 
+    # The bouncer image is distroless; its config is rendered here from the same env vars.
+    cfb_render = k8s.core.v1.ConfigMap(
+        "crowdsec-cfb-render",
+        metadata={"name": "crowdsec-cfb-render", "namespace": NAMESPACE},
+        data={"render-cfb-config.sh": _RENDER_CFB_CONFIG},
+        opts=ResourceOptions(depends_on=[namespace]),
+    )
+
     # Per-node bans, where the game VIP is answered.
     k8s.apps.v1.DaemonSet(
         "crowdsec-firewall-bouncer",
@@ -267,6 +282,61 @@ def register(control_plane_tolerations):
                         k8s.core.v1.LocalObjectReferenceArgs(name=PULL_SECRET),
                     ],
                     affinity=WORKERS_ONLY_AFFINITY,
+                    volumes=[
+                        k8s.core.v1.VolumeArgs(
+                            name="config",
+                            empty_dir=k8s.core.v1.EmptyDirVolumeSourceArgs(),
+                        ),
+                        k8s.core.v1.VolumeArgs(
+                            name="render",
+                            config_map=k8s.core.v1.ConfigMapVolumeSourceArgs(
+                                name="crowdsec-cfb-render"
+                            ),
+                        ),
+                    ],
+                    # Renders /config/bouncer.yaml, which distroless cannot do itself.
+                    init_containers=[
+                        k8s.core.v1.ContainerArgs(
+                            name="render-config",
+                            image=BUSYBOX_IMAGE,
+                            command=["/bin/sh", "/scripts/render-cfb-config.sh"],
+                            env=[
+                                {"name": "API_URL", "value": LAPI_API_URL},
+                                {
+                                    "name": "API_KEY",
+                                    "valueFrom": _secret_key_ref(
+                                        KEYS_SECRET, "BOUNCER_KEY_firewall"
+                                    ),
+                                },
+                                {"name": "MODE", "value": "nftables"},
+                                {
+                                    "name": "CONFIG_PATH",
+                                    "value": "/config/bouncer.yaml",
+                                },
+                            ],
+                            volume_mounts=[
+                                k8s.core.v1.VolumeMountArgs(
+                                    name="config", mount_path="/config"
+                                ),
+                                k8s.core.v1.VolumeMountArgs(
+                                    name="render",
+                                    mount_path="/scripts",
+                                    read_only=True,
+                                ),
+                            ],
+                            security_context=k8s.core.v1.SecurityContextArgs(
+                                run_as_user=1000,
+                                run_as_non_root=True,
+                                allow_privilege_escalation=False,
+                                read_only_root_filesystem=True,
+                                capabilities=k8s.core.v1.CapabilitiesArgs(drop=["ALL"]),
+                            ),
+                            resources=k8s.core.v1.ResourceRequirementsArgs(
+                                requests={"cpu": "10m", "memory": "16Mi"},
+                                limits={"memory": "32Mi"},
+                            ),
+                        ),
+                    ],
                     containers=[
                         k8s.core.v1.ContainerArgs(
                             name="bouncer",
@@ -287,6 +357,13 @@ def register(control_plane_tolerations):
                                     add=["NET_ADMIN"]
                                 ),
                             ),
+                            volume_mounts=[
+                                k8s.core.v1.VolumeMountArgs(
+                                    name="config",
+                                    mount_path="/config",
+                                    read_only=True,
+                                ),
+                            ],
                             resources=k8s.core.v1.ResourceRequirementsArgs(
                                 requests={"cpu": "10m", "memory": "32Mi"},
                                 limits={"memory": "128Mi"},
@@ -296,5 +373,5 @@ def register(control_plane_tolerations):
                 ),
             ),
         ),
-        opts=ResourceOptions(depends_on=[release, keys, registry_creds]),
+        opts=ResourceOptions(depends_on=[release, keys, registry_creds, cfb_render]),
     )
