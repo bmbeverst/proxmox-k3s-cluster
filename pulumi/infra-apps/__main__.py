@@ -1037,7 +1037,7 @@ _cf_ca_request = urllib.request.Request(
 )
 with urllib.request.urlopen(
     _cf_ca_request, timeout=60
-) as _cf_ca_response:  # nosec B310
+) as _cf_ca_response:  # nosec B310 # fixed https URL
     CLOUDFLARE_ORIGIN_PULL_CA = _cf_ca_response.read().decode()
 
 cloudflare_origin_pull_ca = k8s.core.v1.Secret(

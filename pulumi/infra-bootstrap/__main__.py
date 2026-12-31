@@ -45,7 +45,9 @@ def _load_pko_crds() -> list:
     docs = []
     for f in _PKO_CRD_FILES:
         url = base + f
-        with urllib.request.urlopen(url, timeout=60) as r:  # nosec B310
+        with urllib.request.urlopen(
+            url, timeout=60
+        ) as r:  # nosec B310 # fixed https URL
             docs.append(yaml.safe_load(r))
     return docs
 
