@@ -48,10 +48,23 @@ USER root
 ENV PULUMI_SKIP_UPDATE_CHECK=true
 # APT_REFRESH is stamped weekly by CI: max ~7 days of apt security lag.
 ARG APT_REFRESH
+# renovate: suite=bookworm depName=python3
+ARG PYTHON3_VERSION="3.11.2-1+b1"
+# renovate: suite=bookworm depName=jq
+ARG JQ_VERSION="1.6-2.1+deb12u3"
+# renovate: suite=bookworm depName=ca-certificates
+ARG CA_CERTIFICATES_VERSION="20250419~deb12u2"
+# renovate: suite=bookworm depName=unzip
+ARG UNZIP_VERSION="6.0-28+deb12u1"
+# renovate: suite=bookworm depName=tar
+ARG TAR_VERSION="1.34+dfsg-1.2+deb12u1"
 RUN set -eux; \
     apt-get update; \
     apt-get upgrade -y; \
-    apt-get install -y --no-install-recommends python3 jq ca-certificates unzip tar; \
+    apt-get install -y --no-install-recommends \
+      python3="${PYTHON3_VERSION}" jq="${JQ_VERSION}" \
+      ca-certificates="${CA_CERTIFICATES_VERSION}" \
+      unzip="${UNZIP_VERSION}" tar="${TAR_VERSION}"; \
     rm -rf /var/lib/apt/lists/*
 # Ordered stable -> volatile; each COPY is a re-commit, not a rebuild.
 COPY --from=pulumi /opt/bin/ /usr/local/bin/

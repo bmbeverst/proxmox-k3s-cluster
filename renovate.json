@@ -299,6 +299,18 @@
       "datasourceTemplate": "{{{datasource}}}",
       "depNameTemplate": "{{{depName}}}",
       "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "apt pins in Dockerfiles: the renovate comment names the Debian suite, datasource reads deb.debian.org",
+      "managerFilePatterns": [
+        "/(^|/)Dockerfile$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s*suite=(?<suite>[a-z]+)\\s+depName=(?<depName>[^\\s]+)\\nARG [A-Z0-9_]+=\"(?<currentValue>[^\"]+)\""
+      ],
+      "registryUrlTemplate": "https://deb.debian.org/debian?suite={{{suite}}}&components=main,contrib,non-free&binaryArch=amd64",
+      "datasourceTemplate": "deb"
     }
   ],
   "customDatasources": {
