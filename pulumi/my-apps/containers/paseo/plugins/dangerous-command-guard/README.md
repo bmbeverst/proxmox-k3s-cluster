@@ -5,12 +5,31 @@ high-impact shell commands without an explicit human decision - on every
 project, in every mode (interactive TUI, headless, yolo, sub-agent runs) - while
 leaving every other command exactly as it was.
 
+The `pulumi-up` guard covers *every* state-mutating Pulumi subcommand, not just
+`up`: `destroy`, `refresh`, `import`, `state ...`, `stack rm`/`init`, `config
+set`/`rm` and `policy ...` all gate too. A token with write access can tear an
+environment down, not merely deploy it, so the guard cannot treat `up` as the
+only risk.
+
+It also covers *secret* reads. `pulumi config get <key>` prints a decrypted
+value (verified on Pulumi 3.279.0; it does not mask, and `--show-secrets` is not
+even accepted on `get`), and `--show-secrets` reveals a value on any command
+that takes it (`config`, `stack output`, `preview`, ...). Both gate. A bare
+`pulumi config` (or `config --json`) masks secrets as `[secret]`/`{"secret":
+true}` and stays open.
+
+Config *edits* (`config set`/`set-all`/`rm`/`remove-all`/`refresh`/`copy`/`env`)
+also stay open: they are version-controlled - each edit lands in the stack's
+`Pulumi.*.yaml` and is reviewed and committed like any other change - so gating
+them would only add friction, not safety. Only the read that can print a
+decrypted secret (`config get`) gates.
+
 Guarded commands:
 
 | id | match |
 |----|-------|
 | `git-push` | `git ... push` (any flags/args, `sudo`, absolute paths, `cd x && git push`, `bash -c "git push ..."`, `$(git push)`) |
-| `pulumi-up` | `pulumi ... up` (any flags/args, `-C dir`, `-s stack`) |
+| `pulumi-up` | any state-mutating *or secret-revealing* pulumi command: `up`, `destroy`, `refresh`, `import`, `cancel`, `state ...`, `stack rm`/`init`, `policy ...`, `config get` (prints a decrypted value) and any invocation carrying `--show-secrets`. Everything else passes through untouched: `preview`, `stack ls`/`output`/`select`, bare `config` (masks secrets as `[secret]`), `policy ls`, `whoami`, `about`, `version`, `logs`, and the version-controlled config edits (`config set`/`set-all`/`rm`/`remove-all`/`refresh`/`copy`/`env`). |
 | `pyinfra` | any `pyinfra ...` invocation (bare, absolute path, `sudo pyinfra ...`, `uv run --group infra pyinfra ...`) |
 | `kubectl-edit` | `kubectl` with a mutating subcommand (`apply`, `create`, `delete`, `edit`, `patch`, `replace`, `scale`, `set`, `rollout restart/undo/pause/resume`, `drain`, `cordon`, `taint`, `annotate`, `label`, ...). Read-only calls (`get`, `describe`, `logs`, `top`, `version`, `rollout status`, `config view`, `auth can-i`, `diff`, ...) and `exec` (used for read-through in-pod queries such as scraping metrics for KRR) pass through untouched. |
 
