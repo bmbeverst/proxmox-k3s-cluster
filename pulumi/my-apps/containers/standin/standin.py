@@ -83,10 +83,10 @@ _CAPS = {
     "tcp": (MAX_TCP_SESSIONS, MAX_TCP_SESSIONS_PER_CLIENT),
 }
 _live = {"udp": 0, "tcp": 0}
-_live_per_client = {"udp": {}, "tcp": {}}
+_live_per_client: dict[str, dict[str, int]] = {"udp": {}, "tcp": {}}
 
 # Failed attempts per client ip: ip -> (count, last_seen).
-_failures = {}
+_failures: dict[str, tuple[int, float]] = {}
 
 target = None  # (ip, port) of the server, refreshed by the resolver
 

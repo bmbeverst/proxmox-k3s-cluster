@@ -2,7 +2,7 @@
 
 import os
 import urllib.request
-from typing import Optional
+from typing import Optional, cast
 
 import crowdsec
 import forgejo
@@ -80,7 +80,7 @@ def _fix_suc_ssl_paths(
     if args.type_ != "kubernetes:apps/v1:Deployment":
         return None
 
-    props = args.props
+    props = cast(dict, args.props)
     template_spec = props["spec"]["template"]["spec"]
 
     mounts = [
@@ -131,7 +131,7 @@ def _tune_suc_controller(
     if args.type_ != "kubernetes:apps/v1:Deployment":
         return None
 
-    props = args.props
+    props = cast(dict, args.props)
     pod_spec = props["spec"]["template"]["spec"]
     pod_spec["priorityClassName"] = "app-low"
     for container in pod_spec.get("containers", []):
@@ -1035,7 +1035,9 @@ _CF_ORIGIN_PULL_CA_URL = (
 _cf_ca_request = urllib.request.Request(
     _CF_ORIGIN_PULL_CA_URL, headers={"User-Agent": "curl/8"}
 )
-with urllib.request.urlopen(_cf_ca_request, timeout=60) as _cf_ca_response:
+with urllib.request.urlopen(
+    _cf_ca_request, timeout=60
+) as _cf_ca_response:  # nosec B310
     CLOUDFLARE_ORIGIN_PULL_CA = _cf_ca_response.read().decode()
 
 cloudflare_origin_pull_ca = k8s.core.v1.Secret(
@@ -1079,7 +1081,7 @@ cloudflare_ddns = k8s.apps.v1.Deployment(
         replicas=1,
         selector=k8s.meta.v1.LabelSelectorArgs(match_labels={"app": "cloudflare-ddns"}),
         template=k8s.core.v1.PodTemplateSpecArgs(
-            metadata={"labels": {"app": "cloudflare-ddns"}},
+            metadata=k8s.meta.v1.ObjectMetaArgs(labels={"app": "cloudflare-ddns"}),
             spec=k8s.core.v1.PodSpecArgs(
                 automount_service_account_token=False,
                 security_context=k8s.core.v1.PodSecurityContextArgs(
@@ -1106,12 +1108,20 @@ cloudflare_ddns = k8s.apps.v1.Deployment(
                                     )
                                 ),
                             ),
-                            {"name": "DOMAINS", "value": f"www.{CF_ZONE}"},
-                            {"name": "PROXIED", "value": "true"},
-                            {"name": "IP4_PROVIDER", "value": "cloudflare.trace"},
-                            {"name": "IP6_PROVIDER", "value": "none"},
-                            {"name": "UPDATE_CRON", "value": "@every 5m"},
-                            {"name": "DELETE_ON_STOP", "value": "false"},
+                            k8s.core.v1.EnvVarArgs(
+                                name="DOMAINS", value=f"www.{CF_ZONE}"
+                            ),
+                            k8s.core.v1.EnvVarArgs(name="PROXIED", value="true"),
+                            k8s.core.v1.EnvVarArgs(
+                                name="IP4_PROVIDER", value="cloudflare.trace"
+                            ),
+                            k8s.core.v1.EnvVarArgs(name="IP6_PROVIDER", value="none"),
+                            k8s.core.v1.EnvVarArgs(
+                                name="UPDATE_CRON", value="@every 5m"
+                            ),
+                            k8s.core.v1.EnvVarArgs(
+                                name="DELETE_ON_STOP", value="false"
+                            ),
                         ],
                         security_context=k8s.core.v1.SecurityContextArgs(
                             allow_privilege_escalation=False,
@@ -2001,25 +2011,29 @@ pko_health = k8s.batch.v1.CronJob(
                                 image=f"curlimages/curl:{_versions['curl_image_tag']}",
                                 command=["sh", "/scripts/pko-health.sh"],
                                 env=[
-                                    {
-                                        "name": "GITLAB_PROJECT",
-                                        "value": "proxmox-k3s/proxmox-k3s-cluster",
-                                    },
-                                    {
-                                        "name": "STACKS",
-                                        "value": "infra-apps my-apps infra-bootstrap",
-                                    },
-                                    {"name": "PKO_NAMESPACE", "value": PKO_NAMESPACE},
-                                    {"name": "VM_URL", "value": VMSINGLE_URL},
-                                    {
-                                        "name": "GITLAB_TOKEN",
-                                        "valueFrom": {
-                                            "secretKeyRef": {
-                                                "name": "gitlab-access-token",
-                                                "key": "access_token",
-                                            }
-                                        },
-                                    },
+                                    k8s.core.v1.EnvVarArgs(
+                                        name="GITLAB_PROJECT",
+                                        value="proxmox-k3s/proxmox-k3s-cluster",
+                                    ),
+                                    k8s.core.v1.EnvVarArgs(
+                                        name="STACKS",
+                                        value="infra-apps my-apps infra-bootstrap",
+                                    ),
+                                    k8s.core.v1.EnvVarArgs(
+                                        name="PKO_NAMESPACE", value=PKO_NAMESPACE
+                                    ),
+                                    k8s.core.v1.EnvVarArgs(
+                                        name="VM_URL", value=VMSINGLE_URL
+                                    ),
+                                    k8s.core.v1.EnvVarArgs(
+                                        name="GITLAB_TOKEN",
+                                        value_from=k8s.core.v1.EnvVarSourceArgs(
+                                            secret_key_ref=k8s.core.v1.SecretKeySelectorArgs(
+                                                name="gitlab-access-token",
+                                                key="access_token",
+                                            )
+                                        ),
+                                    ),
                                 ],
                                 resources=k8s.core.v1.ResourceRequirementsArgs(
                                     requests={"cpu": "10m", "memory": "32Mi"},

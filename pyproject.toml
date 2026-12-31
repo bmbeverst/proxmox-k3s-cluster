@@ -35,3 +35,15 @@ lint = [
     "pre-commit>=4.7.0",
     "yamllint>=1.38.0",
 ]
+
+[tool.mypy]
+# No stub packages are carried for these imports; untyped imports are not our errors.
+ignore_missing_imports = true
+disable_error_code = ["import-untyped"]
+# A tracked data directory (`yaml/`) would otherwise be imported as a namespace package.
+namespace_packages = false
+
+[tool.bandit]
+# IaC false positives: k8s resource names read as passwords (B105/B106), /tmp
+# mounts in pod specs (B108) and 0.0.0.0 in container ports (B104).
+skips = ["B104", "B105", "B106", "B108"]

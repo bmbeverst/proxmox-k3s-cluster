@@ -64,3 +64,18 @@ repos:
         language: node
         additional_dependencies: ["markdownlint-cli2@0.20.0"]
         types: [markdown]
+      # One run per stack: each stack is a separate program with its own __main__.py.
+      - id: mypy
+        name: mypy
+        entry: >-
+          bash -c 'for d in pulumi/*/; do [ -f "$d/__main__.py" ] || continue;
+          uv run --only-group lint mypy "$d" || exit 1; done' -
+        language: system
+        files: ^pulumi/.*\.py$
+        pass_filenames: false
+      - id: bandit
+        name: bandit
+        entry: uv run --only-group lint bandit -c pyproject.toml -q -r pulumi
+        language: system
+        files: ^pulumi/.*\.py$
+        pass_filenames: false
