@@ -45,7 +45,10 @@ ACQUISITION = [
         "poll_without_inotify": True,
     },
 ]
-COLLECTIONS = "crowdsecurity/traefik,yanis-kouidri/envoy"
+COLLECTIONS = "crowdsecurity/traefik"
+# The entrypoint installs COLLECTIONS/PARSERS as a single quoted argument, so no
+# separator can carry two names: the envoy parser needs its own variable.
+PARSERS = "yanis-kouidri/envoy-logs"
 # Static references need the namespace prefix Traefik adds internally.
 BOUNCER_MIDDLEWARE = "crowdsec-bouncer"
 BOUNCER_MIDDLEWARE_REF = f"kube-system-{BOUNCER_MIDDLEWARE}@kubernetescrd"
@@ -190,7 +193,10 @@ def register(control_plane_tolerations):
                 },
                 "agent": {
                     "acquisition": ACQUISITION,
-                    "env": [{"name": "COLLECTIONS", "value": COLLECTIONS}],
+                    "env": [
+                        {"name": "COLLECTIONS", "value": COLLECTIONS},
+                        {"name": "PARSERS", "value": PARSERS},
+                    ],
                     "tolerations": control_plane_tolerations,
                     "resources": {
                         "requests": {"cpu": "50m", "memory": "96Mi"},
