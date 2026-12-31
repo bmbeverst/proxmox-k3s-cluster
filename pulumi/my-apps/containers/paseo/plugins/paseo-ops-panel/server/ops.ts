@@ -4,7 +4,6 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import {
   guardRpc,
   runCommandRpc,
-  runRawRpc,
   fetchUsageRpc,
   type ClineUsage,
   type RunResult,
@@ -97,10 +96,6 @@ export function runCommand(input: RpcInput<typeof runCommandRpc>, context: Plugi
   return runInTerminal(context.paseo, input.workspaceId, spec.shell);
 }
 
-export function runRaw(input: RpcInput<typeof runRawRpc>, context: PluginHandlerContext) {
-  return runInTerminal(context.paseo, input.workspaceId, input.command);
-}
-
 export function runGuard(input: RpcInput<typeof guardRpc>, context: PluginHandlerContext) {
   const bin = JSON.stringify(GUARD_BIN);
   let shell: string;
@@ -119,18 +114,35 @@ export function runGuard(input: RpcInput<typeof guardRpc>, context: PluginHandle
 const CLINE_API_KEY = process.env.CLINE_API_KEY;
 const USAGE_ENDPOINT = "https://api.cline.bot/api/v1/users/me/plan/usage-limits";
 
+/** Cline limit windows the panel shows, keyed by the `type` Cline reports. */
+const USAGE_WINDOWS: Readonly<Record<string, keyof ClineUsage>> = {
+  five_hour: "five_hour_percent",
+  weekly: "weekly_percent",
+  monthly: "monthly_percent",
+};
+
 /** Parse the Cline usage response envelope; returns null on HTTP errors or unexpected shapes. */
 function parseUsage(data: unknown): ClineUsage | null {
   if (!data || typeof data !== "object") return null;
-  const envelope = data as { data?: Record<string, unknown> };
-  const raw = envelope.data ?? null;
-  if (!raw || typeof raw !== "object") return null;
-  const usage = raw as Partial<ClineUsage>;
-  if (usage.five_hour_percent == null && usage.weekly_percent == null) return null;
-  return {
-    five_hour_percent: usage.five_hour_percent ?? null,
-    weekly_percent: usage.weekly_percent ?? null,
+  const envelope = data as { data?: { limits?: unknown } };
+  const limits = envelope.data?.limits;
+  if (!Array.isArray(limits)) return null;
+  const usage: ClineUsage = {
+    five_hour_percent: null,
+    weekly_percent: null,
+    monthly_percent: null,
   };
+  for (const limit of limits) {
+    if (!limit || typeof limit !== "object") continue;
+    const { type, percentUsed } = limit as { type?: string; percentUsed?: number };
+    const field = type ? USAGE_WINDOWS[type] : undefined;
+    if (field && typeof percentUsed === "number") usage[field] = percentUsed;
+  }
+  return usage.five_hour_percent == null &&
+    usage.weekly_percent == null &&
+    usage.monthly_percent == null
+    ? null
+    : usage;
 }
 
 // Endpoint is undocumented; envelope parsing happens server-side before client sees it.

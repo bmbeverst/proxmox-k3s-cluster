@@ -40,17 +40,8 @@ export const runCommandRpc = defineRpc({
 export type ClineUsage = {
   five_hour_percent: number | null;
   weekly_percent: number | null;
+  monthly_percent: number | null;
 };
-
-/** Run an arbitrary shell command in the workspace. */
-export const runRawRpc = defineRpc({
-  name: "ops.run-raw",
-  input: z.object({
-    workspaceId: z.string(),
-    command: z.string().min(1),
-  }),
-  output: runResult,
-});
 
 /** Fetch Cline plan usage limits. */
 export const fetchUsageRpc = defineRpc({
@@ -60,6 +51,7 @@ export const fetchUsageRpc = defineRpc({
     z.object({
       five_hour_percent: z.number().nullable(),
       weekly_percent: z.number().nullable(),
+      monthly_percent: z.number().nullable(),
     }),
   ),
 });

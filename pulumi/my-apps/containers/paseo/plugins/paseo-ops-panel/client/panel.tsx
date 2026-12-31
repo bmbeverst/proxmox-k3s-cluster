@@ -1,6 +1,6 @@
 import type { PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
-import { ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
+import { ScrollView, useToast } from "@getpaseo/plugin/client/react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -11,7 +11,6 @@ import {
   GUARDS,
   guardRpc,
   runCommandRpc,
-  runRawRpc,
   WINDOWS,
   type RunResult,
 } from "../shared/ops";
@@ -31,20 +30,32 @@ const REPO_ACTIONS: readonly { id: CommandId; label: string }[] = [
 
 const GUARD_LABELS: Record<Guard, string> = {
   "git-push": "git push",
-  "pulumi-up": "pulumi up",
+  "pulumi-up": "pulumi up / destroy",
   pyinfra: "pyinfra",
   "kubectl-edit": "kubectl edit",
 };
 
+/** Percent for a Cline window; a dash when Cline did not report that window. */
+function percentLabel(value: number | null): string {
+  return value == null ? "—" : `${Math.round(value)}%`;
+}
+
+/** One line for all three windows, e.g. `5h 6% · week 6% · month 35%`. */
+function usageLine(usage: ClineUsage): string {
+  return [
+    `5h ${percentLabel(usage.five_hour_percent)}`,
+    `week ${percentLabel(usage.weekly_percent)}`,
+    `month ${percentLabel(usage.monthly_percent)}`,
+  ].join(" · ");
+}
+
 export function OpsPanel({ theme, layout, workspaceId }: PluginWorkspacePanelProps) {
   const runCommand = useRpc(runCommandRpc);
-  const runRaw = useRpc(runRawRpc);
   const runGuard = useRpc(guardRpc);
   const fetchUsage = useRpc(fetchUsageRpc);
   const toast = useToast();
 
   const [result, setResult] = useState<RunResult | null>(null);
-  const [raw, setRaw] = useState("");
 
   const onError = (error: unknown) => {
     toast.error(error instanceof Error ? error.message : String(error));
@@ -52,11 +63,6 @@ export function OpsPanel({ theme, layout, workspaceId }: PluginWorkspacePanelPro
 
   const command = useMutation<RunResult, Error, CommandId>({
     mutationFn: (id) => runCommand({ workspaceId, id }),
-    onSuccess: setResult,
-    onError,
-  });
-  const rawRun = useMutation<RunResult, Error, string>({
-    mutationFn: (value) => runRaw({ workspaceId, command: value }),
     onSuccess: setResult,
     onError,
   });
@@ -103,16 +109,7 @@ export function OpsPanel({ theme, layout, workspaceId }: PluginWorkspacePanelPro
         backgroundColor: theme.colors.surface2,
       },
       buttonText: { color: theme.colors.foreground, fontSize: 13 },
-      input: {
-        minHeight: 40,
-        maxHeight: 120,
-        padding: 10,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-        backgroundColor: theme.colors.surface1,
-        color: theme.colors.foreground,
-      },
+      usage: { color: theme.colors.foreground, fontSize: 18 },
       status: { color: theme.colors.foregroundMuted, fontSize: 12 },
       output: {
         padding: 10,
@@ -130,7 +127,7 @@ export function OpsPanel({ theme, layout, workspaceId }: PluginWorkspacePanelPro
     [theme, layout.compact],
   );
 
-  const busy = command.isPending || rawRun.isPending || guard.isPending;
+  const busy = command.isPending || guard.isPending;
 
   const statusText = busy
     ? "Running..."
@@ -138,8 +135,15 @@ export function OpsPanel({ theme, layout, workspaceId }: PluginWorkspacePanelPro
       ? `$ ${result.command}${result.exitCode !== null ? ` (exit ${result.exitCode})` : ""}`
       : "Ready";
 
+  const usageText = usage ? usageLine(usage) : "unavailable";
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <View style={styles.section}>
+        <Text style={styles.heading}>Cline usage</Text>
+        <Text style={styles.usage}>{usageText}</Text>
+      </View>
+
       <View style={styles.section}>
         <Text style={styles.heading}>Guard approvals</Text>
         <View style={styles.row}>
@@ -202,33 +206,6 @@ export function OpsPanel({ theme, layout, workspaceId }: PluginWorkspacePanelPro
               <Text style={styles.buttonText}>{action.label}</Text>
             </Pressable>
           ))}
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.heading}>Command</Text>
-        <TextInput
-          style={styles.input}
-          value={raw}
-          onChangeText={setRaw}
-          placeholder="git log --oneline -5"
-          placeholderTextColor={theme.colors.foregroundMuted}
-          autoCapitalize="none"
-          autoCorrect={false}
-          multiline
-        />
-        <View style={styles.row}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy || raw.trim().length === 0}
-            style={styles.button}
-            onPress={() => {
-              const value = raw.trim();
-              if (value) rawRun.mutate(value);
-            }}
-          >
-            <Text style={styles.buttonText}>Run</Text>
-          </Pressable>
         </View>
       </View>
 
