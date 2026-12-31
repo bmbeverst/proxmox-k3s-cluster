@@ -34,7 +34,9 @@
         "eclipse-mosquitto",
         "ghcr.io/immich-app/immich-server",
         "ghcr.io/immich-app/immich-machine-learning",
-        "ghcr.io/immich-app/immich-cli"
+        "ghcr.io/immich-app/immich-cli",
+        "codeberg.org/forgejo/forgejo",
+        "postgres"
       ],
       "groupName": "non-critical cluster deps",
       "groupSlug": "non-critical-cluster-deps"
@@ -123,6 +125,19 @@
       ],
       "versioning": "docker",
       "allowedVersions": "/^\\d+\\.\\d+\\.\\d+-alpine$/",
+      "groupName": "non-critical cluster deps",
+      "groupSlug": "non-critical-cluster-deps"
+    },
+    {
+      "description": "Forgejo: rootless image only, keep the -rootless suffix",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchDepNames": [
+        "codeberg.org/forgejo/forgejo"
+      ],
+      "versioning": "docker",
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+-rootless$/",
       "groupName": "non-critical cluster deps",
       "groupSlug": "non-critical-cluster-deps"
     },

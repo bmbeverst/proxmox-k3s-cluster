@@ -87,7 +87,8 @@ def register(namespace, pvc, run_as_user, hour, scratch_class="linstor-r2-scratc
 
 # Repos are mode 0400/2700 and the export squashes root, so a container can only
 # read repos owned by its own uid: one initContainer per uid, run in order.
-CHECK_UIDS = (1000, 1001, 1883)
+# 999 is postgres (immich and forgejo).
+CHECK_UIDS = (999, 1000, 1001, 1883)
 VOLSYNC_IMAGE = "quay.io/backube/volsync:0.17.0"
 
 

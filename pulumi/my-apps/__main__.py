@@ -59,6 +59,8 @@ immich_namespace = k8s.core.v1.Namespace(
 )
 # Owned by infra-apps (VictoriaMetrics chart), so reference it instead of creating it.
 monitoring_namespace = k8s.core.v1.Namespace.get("monitoring", "monitoring")
+# Owned by infra-apps (`forgejo.py`).
+forgejo_namespace = k8s.core.v1.Namespace.get("forgejo", "forgejo")
 
 ghost.register(ghost_namespace)
 vintagestory.register(vints_namespace)
@@ -93,4 +95,13 @@ backups.register(
 )
 # Postgres runs as uid 999; the mover must be able to read the data directory.
 backups.register(immich_namespace, "immich-postgres-lvm", immich.POSTGRES_UID, 15)
+backups.register(forgejo_namespace, "forgejo-data-lvm", 1000, 16)
+# r1 source on node5: its scratch copy must not be 2-replica either.
+backups.register(
+    forgejo_namespace,
+    "forgejo-postgres-lvm",
+    999,
+    17,
+    scratch_class="linstor-r1-scratch",
+)
 backups.register_check()

@@ -5,6 +5,7 @@ import urllib.request
 from typing import Optional
 
 import crowdsec
+import forgejo
 import pulumi
 import pulumi_kubernetes as k8s
 import renovate
@@ -1927,6 +1928,8 @@ subnet_router = CustomResource(
 crowdsec.register(CONTROL_PLANE_TOLERATIONS)
 # Dependency bot; independent of everything above.
 renovate.register()
+# Git forge; needs the wildcard cert (above) for its hostname route.
+forgejo.register()
 
 
 # Emits pko_stack_synced: main vs each stack's lastSuccessfulCommit.

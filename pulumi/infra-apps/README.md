@@ -14,3 +14,5 @@
 - crowdsec (LAPI + agent parsing Traefik access logs and the vints stand-in's
   Cilium-shaped JSON; `crowdsec-bouncer` plugin middleware on both HTTP
   entrypoints; firewall bouncer on the workers for the internet-facing game port)
+- forgejo (rootless git forge, `forgejo.lenatin.org`; Postgres on `linstor-r1-snap`
+  pinned to node5, repositories on `linstor-r2-snap`)
