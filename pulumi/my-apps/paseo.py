@@ -4,7 +4,13 @@
 - Init runs `pod-scripts/paseo-init.sh` from repo.
 - `paseo-home`: state, credentials. `paseo-workspace`: repos.
 - Scales to zero via the KEDA HTTP add-on; the LB VIP fronts its interceptor.
-- Secrets: paseoPassword, paseoClineProviders, paseoGitToken, pulumiAccessToken.
+- Secrets: paseoPassword, paseoClineProviders, paseoClineApiKey, paseoDeployKey,
+  pulumiAccessToken.
+- `my-apps:pulumiAccessToken` is the pod's Pulumi Cloud credential and MUST be a
+  least-privilege token scoped to just the `my-apps`/`infra-apps` stacks: the pod
+  only ever runs `pulumi preview` (read-only) against them, so an org-admin token
+  here hands any shell in the pod the ability to destroy every stack and read or
+  rewrite their secrets.
 """
 
 import base64
@@ -75,11 +81,81 @@ PASEO_UID = 1000
 # Init chown target.
 PASEO_OWNER = f"{PASEO_UID}:{PASEO_UID}"
 
+# Read access for in-cluster `pulumi preview` and ad-hoc kubectl from the panel. RBAC has no deny
+# rules, so a `*` resource list would hand paseo every Secret in the cluster: core resources are
+# named one by one, and non-core groups are listed because a group wildcard re-grants core.
+# `nodes/proxy` and `pods/exec` stay out: neither is needed to read state.
+PASEO_READ_CORE_RESOURCES = [
+    "componentstatuses",
+    "configmaps",
+    "endpoints",
+    "events",
+    "limitranges",
+    "namespaces",
+    "nodes",
+    "persistentvolumeclaims",
+    "persistentvolumes",
+    "pods",
+    "pods/log",
+    "podtemplates",
+    "replicationcontrollers",
+    "resourcequotas",
+    "serviceaccounts",
+    "services",
+]
+# Add the group here when a new operator lands.
+PASEO_READ_API_GROUPS = [
+    "acme.cert-manager.io",
+    "admissionregistration.k8s.io",
+    "apiextensions.k8s.io",
+    "apiregistration.k8s.io",
+    "apps",
+    "auto.pulumi.com",
+    "autoscaling",
+    "batch",
+    "certificates.k8s.io",
+    "cert-manager.io",
+    "coordination.k8s.io",
+    "discovery.k8s.io",
+    "eventing.keda.sh",
+    "events.k8s.io",
+    "flowcontrol.apiserver.k8s.io",
+    "gateway.networking.k8s.io",
+    "groupsnapshot.storage.k8s.io",
+    "helm.cattle.io",
+    "http.keda.sh",
+    "hub.traefik.io",
+    "internal.linstor.linbit.com",
+    "k3s.cattle.io",
+    "keda.sh",
+    "metrics.k8s.io",
+    "networking.k8s.io",
+    "node.k8s.io",
+    "piraeus.io",
+    "policy",
+    "pulumi.com",
+    "rbac.authorization.k8s.io",
+    "resource.k8s.io",
+    "scheduling.k8s.io",
+    "snapshot.storage.k8s.io",
+    "storage.k8s.io",
+    "storagemigration.k8s.io",
+    "tailscale.com",
+    "traefik.io",
+    "upgrade.cattle.io",
+    "volsync.backube",
+]
+
 _paseo_cfg = pulumi.Config("my-apps")
 _paseo_registry_user = _paseo_cfg.require_secret("vintsRegistryReadUser")
 _paseo_registry_token = _paseo_cfg.require_secret("vintsRegistryReadToken")
 _paseo_password = _paseo_cfg.require_secret("paseoPassword")
 _paseo_cline_providers = _paseo_cfg.require_secret("paseoClineProviders")
+# Ops panel reads usage limits from the Cline API with this key.
+_paseo_cline_api_key = _paseo_cfg.require_secret("paseoClineApiKey")
+# Least privilege: the pod only runs `pulumi preview` (read-only) against the
+# `my-apps` and `infra-apps` stacks, so this MUST be a scoped, non-admin token.
+# An org-admin token here is a cluster-wide RCE-to-destroy-everything primitive.
 _paseo_pulumi_token = _paseo_cfg.require_secret("pulumiAccessToken")
 # Write deploy key: one keypair for every repo in PASEO_REPOS.
 _paseo_deploy_key = _paseo_cfg.require_secret("paseoDeployKey")
@@ -167,6 +243,7 @@ def register(namespace):
         string_data={
             "paseo-password": _paseo_password,
             "pulumi-access-token": _paseo_pulumi_token,
+            "cline-api-key": _paseo_cline_api_key,
         },
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
@@ -211,13 +288,20 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
     )
 
-    # Read-only ClusterRole.
+    # Read-only ClusterRole. No Secrets rule: paseo must not read credentials it was never given.
     paseo_read = k8s_rbac.v1.ClusterRole(
         "paseo-read",
         metadata=ObjectMetaArgs(name="paseo-read"),
         rules=[
             k8s_rbac.v1.PolicyRuleArgs(
-                api_groups=["*"], resources=["*"], verbs=["get", "list", "watch"]
+                api_groups=[""],
+                resources=PASEO_READ_CORE_RESOURCES,
+                verbs=["get", "list", "watch"],
+            ),
+            k8s_rbac.v1.PolicyRuleArgs(
+                api_groups=PASEO_READ_API_GROUPS,
+                resources=["*"],
+                verbs=["get", "list", "watch"],
             ),
         ],
         opts=pulumi.ResourceOptions(depends_on=[namespace]),
@@ -329,6 +413,15 @@ def register(namespace):
                                         secret_key_ref=k8s.core.v1.SecretKeySelectorArgs(
                                             name="paseo-secrets",
                                             key="pulumi-access-token",
+                                        )
+                                    ),
+                                ),
+                                # Ops panel usage widget.
+                                k8s.core.v1.EnvVarArgs(
+                                    name="CLINE_API_KEY",
+                                    value_from=k8s.core.v1.EnvVarSourceArgs(
+                                        secret_key_ref=k8s.core.v1.SecretKeySelectorArgs(
+                                            name="paseo-secrets", key="cline-api-key"
                                         )
                                     ),
                                 ),
