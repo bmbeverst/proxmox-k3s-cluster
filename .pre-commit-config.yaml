@@ -23,3 +23,10 @@ repos:
         types: [yaml]
         # pyinfra renders this one through Jinja2, so it is not plain YAML.
         exclude: ^pyinfra/files/k3s_config\.yaml$
+      # Syntax-only check: node parses one file per run, so loop to keep every match honest.
+      - id: js-syntax
+        name: node --check
+        entry: >-
+          bash -c 'for f in "$@"; do node --check "$f" || exit 1; done' -
+        language: system
+        files: \.(js|mjs|cjs)$
