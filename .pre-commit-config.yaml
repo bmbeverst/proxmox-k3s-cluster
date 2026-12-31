@@ -29,4 +29,31 @@ repos:
         entry: >-
           bash -c 'for f in "$@"; do node --check "$f" || exit 1; done' -
         language: system
-        files: \.(js|mjs|cjs)$
+        types: [javascript]
+      - id: sh-syntax
+        name: bash -n
+        entry: >-
+          bash -c 'for f in "$@"; do bash -n "$f" || exit 1; done' -
+        language: system
+        types: [shell]
+      # One process, every match: python raises with the offending filename.
+      - id: json-syntax
+        name: python json
+        entry: python3 -c "import json,sys; [json.load(open(p)) for p in sys.argv[1:]]"
+        language: system
+        types: [json]
+        # JSONC: launch.json carries comments, which strict JSON rejects.
+        exclude: ^\.vscode/
+      - id: toml-syntax
+        name: python tomllib
+        entry: python3 -c "import sys,tomllib; [tomllib.load(open(p,'rb')) for p in sys.argv[1:]]"
+        language: system
+        types: [toml]
+      # Project-wide check, so filenames are irrelevant; CI installs the plugin deps first.
+      - id: ts-typecheck
+        name: tsc --noEmit
+        entry: >-
+          bash -c 'cd pulumi/my-apps/containers/paseo/plugins/paseo-ops-panel && ./node_modules/.bin/tsc --noEmit'
+        language: system
+        files: ^pulumi/my-apps/containers/paseo/plugins/paseo-ops-panel/
+        pass_filenames: false

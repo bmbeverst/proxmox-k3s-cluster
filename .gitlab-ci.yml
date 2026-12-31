@@ -54,11 +54,13 @@ lint:python:
       - .cache/pre-commit/
       - .cache/uv/
   script:
-    # python:3.13-slim has neither git (pre-commit requires it) nor uv.
-    - apt-get update && apt-get install -y --no-install-recommends git
+    # python:3.13-slim has neither git (pre-commit requires it) nor uv; the JS hooks need node.
+    - apt-get update && apt-get install -y --no-install-recommends git nodejs npm
     - pip install --quiet uv
     # Lint group only; --frozen fails on uv.lock drift.
     - uv sync --only-group lint --frozen
+    # tsc hook reads the plugin's own node_modules.
+    - npm ci --prefix pulumi/my-apps/containers/paseo/plugins/paseo-ops-panel
     # Hooks fix in place then fail, surfacing job-log diffs.
     - uv run --frozen --only-group lint pre-commit run --all-files --show-diff-on-failure
 
