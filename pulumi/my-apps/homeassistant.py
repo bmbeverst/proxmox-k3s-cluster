@@ -330,7 +330,7 @@ def register(namespace):
         metadata=ObjectMetaArgs(name="home-assistant-config-lvm", namespace=NAMESPACE),
         spec=k8s.core.v1.PersistentVolumeClaimSpecArgs(
             access_modes=["ReadWriteOnce"],
-            storage_class_name="linstor-r2-snap",
+            storage_class_name="linstor-r1-snap",
             resources=k8s.core.v1.VolumeResourceRequirementsArgs(
                 requests={"storage": HOME_ASSISTANT_DATA_SIZE},
             ),
