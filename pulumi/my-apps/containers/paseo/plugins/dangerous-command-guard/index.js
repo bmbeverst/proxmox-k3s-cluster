@@ -173,7 +173,10 @@ const FLAGS_WITH_VALUE = {
 	]),
 };
 
-const TOKEN_PATTERN = /"[^"]*"|'[^']*'|[^\s]+/gu;
+// Tokenizing is shell-aware (see `tokenize`), not a regex split: quotes are
+// removed and adjacent quoted/unquoted pieces concatenate into one word, so a
+// quoted argument neither hides a following subcommand nor exposes its words as
+// standalone tokens.
 /** Last-resort check used only if the structured matcher itself throws. */
 const CRUDE_PATTERN =
 	/(?:\bgit\b[^\n"]{0,240}?\bpush\b)|(?:\bpulumi\b[^\n"]{0,240}?\b(?:up|destroy|refresh|import|cancel|state|stack|config|policy)\b)|(?:\bpyinfra\b)/iu;
@@ -280,8 +283,49 @@ function binName(token) {
 	return base.replace(/\.(?:exe|cmd|bat)$/iu, "").toLowerCase();
 }
 
+/**
+ * Split a segment into shell words. Whitespace outside quotes separates words;
+ * quotes are stripped, and adjacent quoted/unquoted pieces concatenate into one
+ * word exactly as the shell would pass them:
+ *
+ *   git -c user.name="a" push   ->  git  -c  user.name=a  push
+ *   git log --grep='pulumi state'  ->  git  log  --grep=pulumi state
+ *
+ * Tokenizing on quotes instead (splitting `--grep='pulumi state'` at the quote)
+ * would both expose `pulumi`/`state` as standalone tokens and split a real
+ * argument (`user.name="a"`) so a following subcommand goes unseen.
+ */
 function tokenize(segment) {
-	return segment.match(TOKEN_PATTERN) ?? [];
+	const words = [];
+	const text = String(segment);
+	let current = "";
+	let quote = null;
+	let started = false;
+	for (let index = 0; index < text.length; index += 1) {
+		const char = text[index];
+		if (quote) {
+			if (char === quote) quote = null;
+			else current += char;
+			continue;
+		}
+		if (char === '"' || char === "'") {
+			quote = char;
+			started = true;
+			continue;
+		}
+		if (/\s/u.test(char)) {
+			if (started) {
+				words.push(current);
+				current = "";
+				started = false;
+			}
+			continue;
+		}
+		current += char;
+		started = true;
+	}
+	if (started) words.push(current);
+	return words;
 }
 
 function isAssignment(token) {

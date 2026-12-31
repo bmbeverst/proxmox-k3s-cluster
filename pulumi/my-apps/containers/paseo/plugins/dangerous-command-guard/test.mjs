@@ -94,6 +94,11 @@ const GATED = [
 	"kubectl config use-context prod",
 	"kubectl annotate pod p a=b",
 	"kubectl label node n k=v",
+	// quoted args must not hide a real command: the binary is outside the quotes,
+	// so these still gate (the tokenizer must keep the binary a token)
+	"git log --format=%H && git push",
+	'git -c user.name="a" push',
+	"kubectl get pods -o jsonpath='{.items[*].metadata.name}' && kubectl delete pod foo",
 ];
 
 const ALLOWED = [
@@ -104,6 +109,18 @@ const ALLOWED = [
 	"git log --grep=push",
 	"git pushd /tmp",
 	"npm run push",
+	// guarded words inside a quoted argument are data, not a command: a pattern
+	// or message mentioning them must not gate
+	"git log --grep='pulumi state changes'",
+	'git log --grep="fix pulumi up docs"',
+	"git log --grep='gate pulumi state changes'",
+	"git log --grep=pulumi-up",
+	'git commit -m "pulumi destroy notes"',
+	'git commit -m "git push docs"',
+	'git -c foo="bar baz" status',
+	"kubectl get pods -o jsonpath='{.items[*].metadata.name}'",
+	"kubectl get pods -o 'go-template={{range .items}}{{.metadata.name}}{{end}}'",
+	'grep -rn "pulumi state" docs/',
 	"pulumi preview",
 	"pulumi preview --stack infra-apps --non-interactive --diff",
 	"pulumi preview -s prod -m up", // an `up` argument must not gate a preview
