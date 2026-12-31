@@ -4,7 +4,12 @@
 - Init runs `pod-scripts/paseo-init.sh` from repo.
 - `paseo-home`: state, credentials. `paseo-workspace`: repos.
 - Scales to zero via the KEDA HTTP add-on; the LB VIP fronts its interceptor.
-- Secrets: paseoPassword, paseoClineProviders, paseoGitToken, pulumiAccessToken.
+- Secrets: paseoPassword, paseoClineProviders, paseoDeployKey, pulumiAccessToken.
+- `my-apps:pulumiAccessToken` is the pod's Pulumi Cloud credential and MUST be a
+  least-privilege token scoped to just the `my-apps`/`infra-apps` stacks: the pod
+  only ever runs `pulumi preview` (read-only) against them, so an org-admin token
+  here hands any shell in the pod the ability to destroy every stack and read or
+  rewrite their secrets.
 """
 
 import base64
@@ -80,6 +85,9 @@ _paseo_registry_user = _paseo_cfg.require_secret("vintsRegistryReadUser")
 _paseo_registry_token = _paseo_cfg.require_secret("vintsRegistryReadToken")
 _paseo_password = _paseo_cfg.require_secret("paseoPassword")
 _paseo_cline_providers = _paseo_cfg.require_secret("paseoClineProviders")
+# Least privilege: the pod only runs `pulumi preview` (read-only) against the
+# `my-apps` and `infra-apps` stacks, so this MUST be a scoped, non-admin token.
+# An org-admin token here is a cluster-wide RCE-to-destroy-everything primitive.
 _paseo_pulumi_token = _paseo_cfg.require_secret("pulumiAccessToken")
 # Write deploy key: one keypair for every repo in PASEO_REPOS.
 _paseo_deploy_key = _paseo_cfg.require_secret("paseoDeployKey")

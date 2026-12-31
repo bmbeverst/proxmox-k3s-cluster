@@ -15,7 +15,8 @@ process.env.CLINE_GUARD_LOG = join(scratch, "log.jsonl");
 
 const module_ = await import("./index.js");
 const plugin = module_.default;
-const { evaluate, matchSegment, beforeTool } = module_.__test__;
+const { evaluate, matchSegment, beforeTool, pulumiEdits, hasShowSecrets, tokenize, binName } =
+	module_.__test__;
 
 const GATED = [
 	"git push",
@@ -40,6 +41,29 @@ const GATED = [
 	"pulumi -s prod up",
 	"pulumi stack select prod && pulumi up",
 	"sudo pulumi up --yes",
+	// destructive / state-mutating subcommands must be approved too: an admin
+	// token can destroy an environment, not just deploy it
+	"pulumi destroy",
+	"pulumi destroy --yes",
+	"pulumi -C infra destroy -s dev",
+	"pulumi refresh --yes",
+	"pulumi import aws:ec2:Instance web i-123",
+	"pulumi cancel",
+	"pulumi state delete urn:pulumi:dev::my-apps::x",
+	"pulumi state unprotect urn:pulumi:dev::my-apps::x",
+	"pulumi stack rm dev --yes",
+	"pulumi stack init prod",
+	"pulumi policy rm my-org/my-pack",
+	"sudo pulumi destroy --yes",
+	// secret reads: `config get` prints a decrypted value, and --show-secrets
+	// reveals one on any command that accepts it
+	"pulumi config get cloudflareApiToken",
+	"pulumi config get dummySecret -s dev",
+	"pulumi config get --path inner dummySecret",
+	"pulumi config --show-secrets",
+	"pulumi config -s dev --show-secrets",
+	"pulumi stack output --show-secrets",
+	"pulumi preview --show-secrets",
 	// pyinfra (binary alone, absolute path, via `uv run`, via sudo) - the Makefile form
 	"pyinfra --serial inventory.py install_k3s.py",
 	"pyinfra --debug inventory.py install_k3s.py -vvv",
@@ -85,6 +109,29 @@ const ALLOWED = [
 	"pulumi preview -s prod -m up", // an `up` argument must not gate a preview
 	"pulumi preview --stack infra-apps --non-interactive 2>&1 | tail -60",
 	"pulumi stack ls",
+	// read-only pulumi commands stay open even though `state`/`stack`/`config`
+	// are mutation verbs: the second word decides
+	"pulumi stack output apiUrl",
+	"pulumi stack select dev",
+	// a bare `config` masks secrets (`[secret]`, `{"secret": true}`), so it is
+	// safe; only `config get` (and --show-secrets) gate
+	"pulumi config",
+	"pulumi config --json",
+	"pulumi config -j -s dev",
+	"pulumi config env ls",
+	// config EDITS are version-controlled (they land in Pulumi.*.yaml) and stay
+	// open; only the secret-revealing `config get` / `--show-secrets` gate
+	"pulumi config set aws:region us-east-1",
+	"pulumi config set --secret dummySecret x",
+	"pulumi config rm cloudflareApiToken",
+	"pulumi config set-all --plaintext k=v",
+	"pulumi config remove-all",
+	"pulumi config refresh",
+	"pulumi config copy other-stack",
+	"pulumi policy ls",
+	"pulumi whoami",
+	"pulumi about",
+	"pulumi version",
 	"ls -la",
 	'echo "pulumi up docs"',
 	// data contexts: the guarded words are text being written/read, never executed
@@ -147,6 +194,68 @@ for (const [input, expected] of shapeCases) {
 	const actual = evaluate(input)?.id;
 	check(actual === expected, `shape ${JSON.stringify(input)} -> ${actual} (expected ${expected})`);
 }
+/* ---------- pulumiEdits: direct matcher contract ---------- */
+// Tokenize the way matchSegment does, then call the predicate at the `pulumi`
+// token. This exercises the function itself (not just evaluate's happy path).
+function pe(command) {
+	const tokens = tokenize(command);
+	const index = tokens.findIndex((token) => binName(token) === "pulumi");
+	return index < 0 ? undefined : pulumiEdits(tokens, index);
+}
+
+const PULUMI_GATED = [
+	"pulumi up",
+	"pulumi up --yes",
+	"pulumi destroy --yes",
+	"pulumi refresh",
+	"pulumi import aws:ec2:Instance web i-123",
+	"pulumi cancel",
+	"pulumi state delete urn:x",
+	"pulumi state unprotect urn:x",
+	"pulumi stack rm dev --yes",
+	"pulumi stack init prod",
+	"pulumi config get cloudflareApiToken",
+	"pulumi config get --path inner dummySecret",
+	"pulumi config --show-secrets",
+	"pulumi stack output --show-secrets",
+	"pulumi preview --show-secrets",
+];
+const PULUMI_SAFE = [
+	"pulumi preview",
+	"pulumi preview --non-interactive -s dev",
+	"pulumi config",
+	"pulumi config --json",
+	"pulumi config -j -s dev",
+	"pulumi config env ls",
+	"pulumi config set aws:region us-east-1",
+	"pulumi config rm cloudflareApiToken",
+	"pulumi config refresh",
+	"pulumi config copy other",
+	"pulumi stack ls",
+	"pulumi stack output apiUrl",
+	"pulumi stack select dev",
+	"pulumi policy ls",
+	"pulumi whoami",
+	"pulumi about",
+	"pulumi version",
+	"pulumi logs",
+];
+for (const command of PULUMI_GATED) check(pe(command) === true, `pulumiEdits must gate: ${command}`);
+for (const command of PULUMI_SAFE) check(pe(command) === false, `pulumiEdits must allow: ${command}`);
+// No pulumi token at all -> the helper has nothing to match.
+check(pe("git status") === undefined, "pulumiEdits: no pulumi token -> undefined");
+
+/* ---------- hasShowSecrets: flag detection across spellings ---------- */
+check(hasShowSecrets(tokenize("--show-secrets")) === true, "hasShowSecrets: bare flag");
+check(hasShowSecrets(tokenize("-s dev --show-secrets --json")) === true, "hasShowSecrets: flag among others");
+check(hasShowSecrets(tokenize("--show-secrets=true")) === true, "hasShowSecrets: =value form");
+check(hasShowSecrets(tokenize("--show-secrets=false")) === true, "hasShowSecrets: =false still reveals-only flag");
+check(hasShowSecrets(tokenize("'--show-secrets'")) === true, "hasShowSecrets: quoted flag");
+check(hasShowSecrets(tokenize("--config-file X --json")) === false, "hasShowSecrets: unrelated flags");
+check(hasShowSecrets(tokenize("--show-secret")) === false, "hasShowSecrets: prefix is not a match");
+check(hasShowSecrets([]) === false, "hasShowSecrets: empty token list");
+
+
 
 const runCommands = (input) => ({ tool: { name: "run_commands" }, input });
 
@@ -181,7 +290,12 @@ const afterGrant = JSON.parse(readFileSync(process.env.CLINE_GUARD_GRANTS, "utf8
 check(afterGrant["git-push"] === undefined, "one-shot grant is consumed");
 check((await beforeTool(runCommands({ command: "git push origin main" })))?.skip === true, "second call is blocked again");
 
-writeFileSync(process.env.CLINE_GUARD_GRANTS, JSON.stringify({ "pulumi-up": { expiresAt: Date.now() - 1000 } }));
+// `remaining` is irrelevant to expiry here, but it also makes this entry a
+// different size than the valid grant below. The plugin caches parsed files on
+// (mtime, size), and a coarse-granularity scratch filesystem can hand two rapid
+// writes the same mtime; distinct sizes keep the cache honest so this test is
+// deterministic. (The same-size collision made the next check flake ~50%.)
+writeFileSync(process.env.CLINE_GUARD_GRANTS, JSON.stringify({ "pulumi-up": { remaining: 1, expiresAt: Date.now() - 1000 } }));
 check((await beforeTool(runCommands({ command: "pulumi up" })))?.skip === true, "expired grant does not apply");
 
 writeFileSync(process.env.CLINE_GUARD_GRANTS, JSON.stringify({ "pulumi-up": { expiresAt: Date.now() + 60000 } }));

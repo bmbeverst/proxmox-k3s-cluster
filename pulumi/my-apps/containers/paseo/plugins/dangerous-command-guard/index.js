@@ -2,10 +2,10 @@
  * dangerous-command-guard
  *
  * Global Cline plugin that stops Cline from running a small set of
- * high-impact shell commands (`git push`, `pulumi up`, `pyinfra`, editing
- * `kubectl`) without an explicit human decision - on every project, in every
- * mode (TUI, headless, yolo, sub-agents), while leaving all other commands
- * exactly as they were.
+ * high-impact shell commands (`git push`, pulumi state changes and secret
+ * reads, `pyinfra`, editing `kubectl`) without an explicit human decision - on
+ * every project, in every mode (TUI, headless, yolo, sub-agents), while leaving
+ * all other commands exactly as they were.
  *
  * Matching is deliberately not a plain substring search: a guarded word only
  * counts when it could really run. Quoted strings/pipelines stay intact, a
@@ -49,15 +49,43 @@ const MAX_NESTED_DEPTH = 3;
 /** Commands that must always be approved by the user. */
 const GUARDED = [
 	{ id: "git-push", bin: "git", subcommand: "push", anywhereToken: null },
-	// `up` is always the pulumi command word, so match the subcommand only.
-	// (An `anywhereToken: "up"` also fired when "up" was merely an argument,
-	// e.g. `pulumi preview -m up`, which must never gate read-only previews.)
-	{ id: "pulumi-up", bin: "pulumi", subcommand: "up", anywhereToken: null },
+	// A Pulumi token with write access can destroy an environment, not just
+	// deploy it: `up`, `destroy`, `refresh`, `import`, `state ...` and
+	// `stack rm/init` all mutate the stack. `up` is always the command word, so
+	// the plain subcommand matcher still covers it; the rest go through
+	// pulumiEdits, which also validates the second word of compound verbs.
+	// Secret reads gate as well: `config get` prints a decrypted value, and
+	// `--show-secrets` reveals one anywhere it is accepted. Everything else -
+	// previews, bare `config`, and version-controlled `config` edits - stays
+	// open.
+	{ id: "pulumi-up", bin: "pulumi", match: pulumiEdits },
 	// pyinfra has no fixed subcommand, so any invocation of the binary counts.
 	{ id: "pyinfra", bin: "pyinfra", subcommand: null, anywhereToken: null },
 	// kubectl stays usable for reads; only mutating subcommands are gated.
 	{ id: "kubectl-edit", bin: "kubectl", match: kubectlEdits },
 ];
+
+/**
+ * Pulumi subcommands that change stack state. `config` is special-cased in
+ * pulumiEdits so only `config get` gates, but it stays listed here so that
+ * removing that special case fails closed and gates all of `config`.
+ */
+const PULUMI_STATE_VERBS = new Set([
+	"up", "destroy", "refresh", "import", "cancel",
+	"state", "stack", "config", "policy",
+]);
+
+/** Compound pulumi verbs whose second word can still be a safe, masking read. */
+const PULUMI_READ_SECOND = {
+	// `stack ls`/`output`/`select` only read; `rm`/`init` create or delete.
+	// (`stack output --show-secrets` is still caught by the flag check below.)
+	stack: new Set(["ls", "output", "select"]),
+	// `policy ls` reads; the rest publish or remove packs.
+	policy: new Set(["ls"]),
+	// `config` is handled explicitly in pulumiEdits, because `config get`
+	// prints a secret in plaintext even though the bare listing masks.
+	// `state` has no safe second word: every form mutates or was removed.
+};
 
 /** kubectl subcommands that change cluster state. */
 const KUBECTL_EDIT_VERBS = new Set([
@@ -147,7 +175,8 @@ const FLAGS_WITH_VALUE = {
 
 const TOKEN_PATTERN = /"[^"]*"|'[^']*'|[^\s]+/gu;
 /** Last-resort check used only if the structured matcher itself throws. */
-const CRUDE_PATTERN = /(?:\bgit\b[^\n"]{0,240}?\bpush\b)|(?:\bpulumi\b[^\n"]{0,240}?\bup\b)|(?:\bpyinfra\b)/iu;
+const CRUDE_PATTERN =
+	/(?:\bgit\b[^\n"]{0,240}?\bpush\b)|(?:\bpulumi\b[^\n"]{0,240}?\b(?:up|destroy|refresh|import|cancel|state|stack|config|policy)\b)|(?:\bpyinfra\b)/iu;
 
 /**
  * Split a shell string into command segments on unquoted separators
@@ -313,6 +342,39 @@ function kubectlEdits(tokens, binIndex) {
 		return !readSecond.has(second);
 	}
 	return false;
+}
+
+/**
+ * True when a pulumi invocation changes state, changes config, or reveals a
+ * secret (safe, masking reads return false).
+ */
+function pulumiEdits(tokens, binIndex) {
+	const args = tokens.slice(binIndex + 1);
+	// `--show-secrets` prints a decrypted value for whatever command accepts it
+	// (`config`, `stack output`, `preview`, ...). Treat it as a secret read.
+	if (hasShowSecrets(args)) return true;
+	const verb = positionalAfter(tokens, binIndex, 1, "pulumi");
+	if (verb === undefined) return false;
+	// `config` gates only its secret-revealing read: `config get` prints a
+	// decrypted value, and `config --show-secrets` is caught by the flag check
+	// above. Everything else is a version-controlled edit (`set`/`set-all`/`rm`/
+	// `remove-all`), a local refresh, a cross-stack copy, an ESC env op, or a
+	// masking listing - all reviewable and reversible, so they stay open.
+	if (verb === "config") {
+		return positionalAfter(tokens, binIndex, 2, "pulumi") === "get";
+	}
+	if (!PULUMI_STATE_VERBS.has(verb)) return false;
+	const readSecond = PULUMI_READ_SECOND[verb];
+	if (readSecond) {
+		const second = positionalAfter(tokens, binIndex, 2, "pulumi");
+		return !readSecond.has(second);
+	}
+	return true;
+}
+
+/** True when any token is `--show-secrets` (with or without `=value`). */
+function hasShowSecrets(tokens) {
+	return tokens.some((token) => /^--show-secrets(?:=.*)?$/u.test(unquote(token)));
 }
 
 /** Quoted payloads of `sh -c "..."`, `$( ... )` and backticks. */
@@ -669,7 +731,7 @@ const plugin = {
 	name: PLUGIN_NAME,
 	manifest: {
 		capabilities: ["hooks"],
-		description: "Require explicit approval before git push, pulumi up, pyinfra and editing kubectl",
+		description: "Require explicit approval before git push, pulumi state changes, pyinfra and editing kubectl",
 	},
 	// Sandboxed plugin hosts (the CLI default) read hook functions from the
 	// plugin's top level; the in-process runtime reads the object returned by
@@ -687,6 +749,8 @@ export const __test__ = {
 	subcommandAfter,
 	positionalAfter,
 	kubectlEdits,
+	pulumiEdits,
+	hasShowSecrets,
 	tokenize,
 	binName,
 	nestedScripts,

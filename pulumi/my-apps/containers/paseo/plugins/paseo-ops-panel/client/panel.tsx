@@ -31,7 +31,7 @@ const REPO_ACTIONS: readonly { id: CommandId; label: string }[] = [
 
 const GUARD_LABELS: Record<Guard, string> = {
   "git-push": "git push",
-  "pulumi-up": "pulumi up",
+  "pulumi-up": "pulumi up / destroy",
   pyinfra: "pyinfra",
   "kubectl-edit": "kubectl edit",
 };
