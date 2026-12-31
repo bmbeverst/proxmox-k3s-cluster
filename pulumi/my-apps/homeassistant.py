@@ -44,6 +44,26 @@ HOME_ASSISTANT_LB_IP = "10.10.1.65"
 HOME_ASSISTANT_DATA_SIZE = "5Gi"
 MOSQUITTO_DATA_SIZE = "1Gi"
 
+# The config volume is a single r1 replica on node5 (pve's guest), so the pod has
+# to run where its only copy lives.
+NODE5_ONLY = k8s.core.v1.AffinityArgs(
+    node_affinity=k8s.core.v1.NodeAffinityArgs(
+        required_during_scheduling_ignored_during_execution=k8s.core.v1.NodeSelectorArgs(
+            node_selector_terms=[
+                k8s.core.v1.NodeSelectorTermArgs(
+                    match_expressions=[
+                        k8s.core.v1.NodeSelectorRequirementArgs(
+                            key="kubernetes.io/hostname",
+                            operator="In",
+                            values=["node5"],
+                        ),
+                    ],
+                ),
+            ],
+        ),
+    ),
+)
+
 # 2.1 moved auth into a plugin; the password file is rebuilt at every start.
 # 1883 stays plaintext for in-cluster Home Assistant; LAN clients use 8883 + TLS.
 MOSQUITTO_CONFIG = """\
@@ -304,6 +324,7 @@ def register(namespace):
     )
 
     # Onboarding writes configuration.yaml; never seed it from a ConfigMap.
+    # One replica on node5: no pve2 copy to pay for. Backups are 12-hourly.
     home_assistant_storage_lvm = k8s.core.v1.PersistentVolumeClaim(
         "home-assistant-config-lvm",
         metadata=ObjectMetaArgs(name="home-assistant-config-lvm", namespace=NAMESPACE),
@@ -334,6 +355,7 @@ def register(namespace):
                     host_network=True,
                     # hostNetwork pods otherwise lose cluster DNS.
                     dns_policy="ClusterFirstWithHostNet",
+                    affinity=NODE5_ONLY,
                     containers=[
                         k8s.core.v1.ContainerArgs(
                             name="home-assistant",

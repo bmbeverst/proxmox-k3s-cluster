@@ -805,6 +805,21 @@ piraeus = k8s.helm.v3.Release(
                         "linstor.csi.linbit.com/allowRemoteVolumeAccess": "true",
                     },
                 },
+                {
+                    # VolSync's throwaway restore volume for an r1 source: with only
+                    # node5 holding the snapshot, a 2-replica restore syncs the whole
+                    # volume onto node6 (measured: 800 MB for an 865 MiB vmsingle).
+                    "name": "linstor-r1-scratch",
+                    "reclaimPolicy": "Delete",
+                    "allowVolumeExpansion": True,
+                    "volumeBindingMode": "WaitForFirstConsumer",
+                    "provisioner": "linstor.csi.linbit.com",
+                    "parameters": {
+                        "linstor.csi.linbit.com/autoPlace": "1",
+                        "linstor.csi.linbit.com/storagePool": "lvmthin",
+                        "linstor.csi.linbit.com/allowRemoteVolumeAccess": "true",
+                    },
+                },
             ],
         },
         timeout=600,

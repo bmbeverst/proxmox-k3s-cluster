@@ -72,15 +72,24 @@ backups.register(vints_namespace, "vints-data-lvm", 1001, 7)
 backups.register(paseo_namespace, "paseo-home-lvm", 1000, 8)
 backups.register(paseo_namespace, "paseo-workspace-lvm", 1000, 9)
 backups.register(ghost_namespace, "ghost-content-lvm", 1000, 10)
-backups.register(home_assistant_namespace, "home-assistant-config-lvm", 1000, 11)
+# 12-hourly: the config volume's only copy is on node5, so worst-case loss is 12 h.
+backups.register(
+    home_assistant_namespace,
+    "home-assistant-config-lvm",
+    1000,
+    "11/12",
+    scratch_class="linstor-r1-scratch",
+)
 backups.register(spoolman_namespace, "spoolman-data-lvm", 1000, 12)
 backups.register(home_assistant_namespace, "mosquitto-data-lvm", 1883, 13)
 # Chart-generated PVC name; the StatefulSet has one replica, so the suffix is stable.
+# r1 source on node5, so its scratch copy must not be 2-replica either.
 backups.register(
     monitoring_namespace,
     "server-volume-vmsingle-1247bb1b-victoria-metrics-single-server-0",
     1000,
     14,
+    scratch_class="linstor-r1-scratch",
 )
 # Postgres runs as uid 999; the mover must be able to read the data directory.
 backups.register(immich_namespace, "immich-postgres-lvm", immich.POSTGRES_UID, 15)

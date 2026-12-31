@@ -1,8 +1,11 @@
 """Scheduled VolSync restic backups, one Secret + ReplicationSource per PVC.
 
 Snapshot copy method, so the source volume is frozen for each sync. The
-point-in-time volume goes on `linstor-r2-scratch` (Delete reclaim policy) so
-VolSync's cleanup actually deletes it instead of leaking a volume per sync.
+point-in-time volume goes on a `-scratch` class (Delete reclaim policy) so
+VolSync's cleanup actually deletes it instead of leaking a volume per sync;
+`scratch_class` must match the source's replica count, because a restore only
+clones locally where the snapshot already exists and otherwise syncs the whole
+volume across the network (measured: 800 MB onto node6 for an 865 MiB r1 source).
 `run_as_user` must be able to read the volume: the mover cannot run as root,
 because the NFS export squashes root.
 """
@@ -31,8 +34,8 @@ NFS_PATH = "/pvebackup/volsync"
 EXPORT_GID = 1001
 
 
-def register(namespace, pvc, run_as_user, hour):
-    """Back up `pvc` daily at `hour`:00 UTC to /mnt/backup/<pvc>."""
+def register(namespace, pvc, run_as_user, hour, scratch_class="linstor-r2-scratch"):
+    """Back up `pvc` on the cron hour field `hour` to /mnt/backup/<pvc>."""
     secret = k8s.core.v1.Secret(
         f"{pvc}-restic",
         metadata=ObjectMetaArgs(name=f"restic-{pvc}", namespace=namespace),
@@ -54,7 +57,7 @@ def register(namespace, pvc, run_as_user, hour):
             "restic": {
                 "copyMethod": "Snapshot",
                 "volumeSnapshotClassName": "linstor-snap",
-                "storageClassName": "linstor-r2-scratch",
+                "storageClassName": scratch_class,
                 "repository": f"restic-{pvc}",
                 "cacheCapacity": "1Gi",
                 "retain": {"daily": 7, "weekly": 4, "monthly": 3},
