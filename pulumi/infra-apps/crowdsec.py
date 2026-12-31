@@ -28,10 +28,22 @@ PULL_SECRET = "crowdsec-regcred"
 
 NAMESPACE = "crowdsec"
 ACQUISITION = [
-    {"namespace": "kube-system", "podName": "traefik-*", "program": "traefik"},
+    # poll_without_inotify: container logs are symlinks, and inotify cannot see
+    # containerd's in-place rotation (one dead tail per rotation).
+    {
+        "namespace": "kube-system",
+        "podName": "traefik-*",
+        "program": "traefik",
+        "poll_without_inotify": True,
+    },
     # The game stand-in writes Cilium-Gateway-shaped JSON, and the hub's envoy
     # parser only looks at lines labelled program 'envoy'.
-    {"namespace": "vintagestory", "podName": "vints-standin-*", "program": "envoy"},
+    {
+        "namespace": "vintagestory",
+        "podName": "vints-standin-*",
+        "program": "envoy",
+        "poll_without_inotify": True,
+    },
 ]
 COLLECTIONS = "crowdsecurity/traefik,yanis-kouidri/envoy"
 # Static references need the namespace prefix Traefik adds internally.
