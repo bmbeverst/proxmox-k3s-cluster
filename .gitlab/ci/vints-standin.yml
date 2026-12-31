@@ -73,10 +73,10 @@ smoke:standin:
     - when: never
   script:
     - podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
-    - podman rm -f smoke-standin >/dev/null 2>&1 || true
+    - podman rm -f smoke-standin smoke-threshold >/dev/null 2>&1 || true
     - |
       set -e
-      die() { echo "smoke FAILED: $1"; cat /tmp/probe.out 2>/dev/null || true; podman logs smoke-standin 2>/dev/null || true; podman rm -f smoke-standin >/dev/null 2>&1 || true; exit 1; }
+      die() { echo "smoke FAILED: $1"; cat /tmp/probe.out 2>/dev/null || true; podman logs smoke-standin 2>/dev/null || true; podman logs smoke-threshold 2>/dev/null || true; podman rm -f smoke-standin smoke-threshold >/dev/null 2>&1 || true; exit 1; }
       IMG="$CI_REGISTRY_IMAGE/vints-standin:latest"
       metrics() {
         podman exec smoke-standin python -c \
@@ -95,6 +95,16 @@ smoke:standin:
       podman run -d --name smoke-threshold -e PORT=42421 \
         -e TCP_CLIENT_HELLO_SECONDS=1 "$IMG" \
         || die "could not start the threshold container"
+      # podman run -d returns before the listener binds. /healthz answers only
+      # once the event loop owns the ports, and asking it is not an attempt.
+      up=""
+      for _ in $(seq 1 50); do
+        podman exec smoke-threshold python -c \
+          'import urllib.request;urllib.request.urlopen("http://127.0.0.1:9091/healthz",timeout=2)' \
+          2>/dev/null && { up=1; break; }
+        sleep 0.2
+      done
+      [ -n "$up" ] || die "the threshold container never answered /healthz"
       silent() {
         podman exec smoke-threshold python -c \
           'import socket;s=socket.create_connection(("127.0.0.1",42421),5);s.close()'

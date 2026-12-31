@@ -58,7 +58,7 @@ TCP_CLIENT_HELLO_SECONDS = _env_int("TCP_CLIENT_HELLO_SECONDS", 5)
 TCP_CONNECT_ATTEMPT_SECONDS = _env_int("TCP_CONNECT_ATTEMPT_SECONDS", 3)
 TCP_CONNECT_DEADLINE_SECONDS = _env_int("TCP_CONNECT_DEADLINE_SECONDS", 150)
 HTTP_READ_TIMEOUT_SECONDS = _env_int("HTTP_READ_TIMEOUT_SECONDS", 5)
-# Failed attempts from one client before its access-log line becomes a 503.
+# Failed attempts from one client before its access-log line becomes a 403.
 SCAN_REPORT_AFTER = max(0, _env_int("SCAN_REPORT_AFTER", 5))
 # A failure counter is dropped this long after a client's last failure.
 FAILURE_TTL_SECONDS = _env_int("FAILURE_TTL_SECONDS", 600)
