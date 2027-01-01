@@ -157,6 +157,24 @@ for node in NODES:
             )
         )
 
+    ignore_changes = [
+        "agent",
+        "cdrom",
+        "disks[0].speed",
+        "serialDevices",
+        "vga",
+        "started",
+        "macAddresses",
+        "networkInterfaceNames",
+        "ipv4Addresses",
+        "ipv6Addresses",
+        # Root-only fields: in state for node1-3, never in code.
+        "hookScriptFileId",
+        "kvmArguments",
+    ]
+    if pool_disk_gb:
+        ignore_changes.append("disks[1].speed")
+
     vm = VmLegacy(
         name,
         node_name=node_name,
@@ -219,22 +237,5 @@ for node in NODES:
             ),
         ),
         # Ignore harmless drift; updates shouldn't "fix" it.
-        opts=pulumi.ResourceOptions(
-            ignore_changes=[
-                "agent",
-                "cdrom",
-                "disks[0].speed",
-                "disks[1].speed",
-                "serialDevices",
-                "vga",
-                "started",
-                "macAddresses",
-                "networkInterfaceNames",
-                "ipv4Addresses",
-                "ipv6Addresses",
-                # Root-only fields: in state for node1-3, never in code.
-                "hookScriptFileId",
-                "kvmArguments",
-            ]
-        ),
+        opts=pulumi.ResourceOptions(ignore_changes=ignore_changes),
     )
