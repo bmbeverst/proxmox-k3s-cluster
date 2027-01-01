@@ -4,6 +4,7 @@ import os
 import urllib.request
 from typing import Optional, cast
 
+import cilium_lb
 import crowdsec
 import forgejo
 import pulumi
@@ -159,6 +160,8 @@ suc = k8s.yaml.v2.ConfigFile(
 )
 
 # Assigns pool IPs to LB services.
+# REPLACED IN PHASE 4 by `cilium_lb` (CiliumLoadBalancerIPPool). Do not delete until the
+# Cilium pool is enabled, verified, and the phase-4 VIP acceptance list matches.
 kvcp = k8s.yaml.v2.ConfigFile(
     "kube-vip-cloud-controller",
     file=f"https://raw.githubusercontent.com/kube-vip/kube-vip-cloud-provider/{_versions['kvcp_version']}/manifest/kube-vip-cloud-controller.yaml",
@@ -342,6 +345,8 @@ kured = k8s.helm.v3.Release(
 
 
 # kube-vip: HA control plane and Service LoadBalancer support.
+# STAYS: `cp_enable=true` owns the control-plane API VIP (10.10.1.99), which Cilium does
+# not provide. Only the *Service* LB role (`kube_vip_lb` below) is replaced in phase 4.
 kube_vip = k8s.helm.v3.Release(
     "kube-vip",
     k8s.helm.v3.ReleaseArgs(
@@ -391,6 +396,9 @@ kube_vip = k8s.helm.v3.Release(
 )
 
 # Worker kube-vip: per-service election, real client IPs.
+# REPLACED IN PHASE 4 by `cilium_lb` (CiliumL2AnnouncementPolicy). L2 announcements now
+# honour `externalTrafficPolicy: Local` (Cilium #46399), so the client IP survives without
+# BGP. Delete only after the phase-4 gates pass.
 kube_vip_lb = k8s.helm.v3.Release(
     "kube-vip-lb",
     k8s.helm.v3.ReleaseArgs(
@@ -441,6 +449,15 @@ kube_vip_lb = k8s.helm.v3.Release(
         timeout=600,
     ),
 )
+
+
+# Phase 4 (`notes/cilium-plan/phase-4-lb-kubevip-replacement.md`): Cilium LB IPAM + L2
+# announcements are the replacement for `kube_vip_lb` and `kvcp` above. Their CRDs only
+# exist once Cilium runs (phase 2-3) and `kubeProxyReplacement=true` (phase 3). Gated on
+# `infra-apps:enableCiliumLB`, default off, so this is a deliberate cutover rather than
+# something that fires on the next unrelated apply. When enabled and verified, delete the
+# two kube-vip pieces above (keeping the control-plane `kube_vip` release — the API VIP).
+cilium_pool, cilium_l2 = cilium_lb.register()
 
 
 # k3s ships traefik as a packaged HelmChart; this merges extra values into it.
