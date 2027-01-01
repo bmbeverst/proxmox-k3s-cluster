@@ -103,13 +103,23 @@ k3s_config = files.template(
     _sudo=True,
 )
 
+# k3s omits the containerd CNI section when flannel-backend is none.
+containerd_template = files.put(
+    name="Install containerd config template with Cilium CNI paths",
+    src="files/containerd-config-v3.toml.tmpl",
+    dest="/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl",
+    mode="644",
+    user="root",
+    group="root",
+    _sudo=True,
+)
 
 # Restart k3s if any configuration was changed
 systemd.service(
     k3s_service,
     running=True,
     restarted=True,
-    _if=k3s_config.did_change,
+    _if=lambda: k3s_config.did_change() or containerd_template.did_change(),
     _sudo=True,
 )
 

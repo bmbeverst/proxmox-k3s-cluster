@@ -13,13 +13,13 @@ spec:
   version: 1.20.6
   targetNamespace: kube-system
   failurePolicy: retry
-  # Non-bootstrap runs the helm job on any ready node (node5 has headroom) and
-  # uses the existing flannel pod network during migration. bootstrap: true pins
-  # the job to a control-plane node, where node1/node2 are memory-pressured.
+  # Non-bootstrap runs the helm job on any ready node; the pod network is Cilium.
+  # bootstrap: true pins the job to a control-plane node, where node1/node2 are
+  # memory-pressured.
   bootstrap: false
   valuesContent: |-
-    # Phase 2 migration values. Post-migration flips customConf/policyEnforcementMode;
-    # phase 3 flips kubeProxyReplacement; phase 4 flips l2announcements.
+    # Phase 2 complete: Cilium is the primary CNI; phase 3 flips kubeProxyReplacement;
+    # phase 4 flips l2announcements.
     ipam:
       mode: cluster-pool
       operator:
@@ -29,21 +29,20 @@ spec:
     tunnelProtocol: vxlan
     tunnelPort: 8473
     cni:
-      # No CNI conf until the per-node CiliumNodeConfig selects a node.
-      customConf: true
+      # Cilium writes the CNI conf globally; no per-node override.
+      customConf: false
       uninstall: false
       # k3s containerd paths, verified on all nodes; /opt/cni/bin does not exist.
-      # hostConfDirMountPath stays /host/etc/cni/net.d for the migration config.
       confPath: /var/lib/rancher/k3s/agent/etc/cni/net.d
       binPath: /var/lib/rancher/k3s/data/cni
     bpf:
-      # Migration: route between the Cilium and flannel overlays.
+      # Keep kernel host routing for now; revisit in phase 3/4.
       hostLegacyRouting: true
     kubeProxyReplacement: "false"
     l2announcements:
       # Requires kubeProxyReplacement=true; enabled in phase 4 only.
       enabled: false
-    policyEnforcementMode: "never"
+    policyEnforcementMode: "default"
     envoy:
       # 1.20.6 defaults the standalone hostNetwork Envoy DS on for new installs;
       # leave it off until phase 5 needs L7/Gateway.
@@ -74,8 +73,7 @@ spec:
     operator:
       replicas: 1
       unmanagedPodWatcher:
-        # Migration: do not restart pods not yet managed by Cilium.
-        restart: false
+        restart: true
       prometheus:
         enabled: true
       resources:

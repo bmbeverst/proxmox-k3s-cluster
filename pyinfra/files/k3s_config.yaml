@@ -22,6 +22,10 @@ node-taint:
 # kube-vip owns LB VIPs; server-only keys, agents reject them.
 disable:
   - servicelb
+
+# Cilium owns the CNI; k3s must not run flannel.
+flannel-backend: none
+disable-network-policy: true
 {% endif %}
 
 {% if k3s_role == 'agent' %}
