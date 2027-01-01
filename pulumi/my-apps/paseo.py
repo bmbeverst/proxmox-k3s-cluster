@@ -24,6 +24,8 @@ import yaml
 from pulumi_kubernetes.apiextensions import CustomResource
 from pulumi_kubernetes.meta.v1 import ObjectMetaArgs
 
+import paseo_envoy_proxy
+
 with open(os.path.join(os.path.dirname(__file__), "..", "versions.yaml")) as f:
     _versions = yaml.safe_load(f)
 
@@ -321,6 +323,20 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[paseo_sa, paseo_read]),
     )
 
+    # Option B: the Pulumi credential lives in this proxy, not in the paseo pod. The pod
+    # points at it via PULUMI_BACKEND_URL and presents a placeholder token; the proxy
+    # overwrites `Authorization` with the real one read from a mounted Secret file.
+    # See `notes/pulumi-credential-broker-2026-12-31.md` and `paseo_envoy_proxy.py`.
+    pulumi_proxy = paseo_envoy_proxy.register(namespace, paseo_secrets)
+    # Plaintext in-cluster hop to the injector; the proxy re-originates TLS to Pulumi.
+    # Scheme verified 2027-01-01: the Pulumi CLI accepts a plaintext `http://` backend for a
+    # non-localhost host (it issues the request as-is and only fails on connect). See
+    # `notes/cilium-plan/README.md`; no TLS needed on the pod-to-proxy hop.
+    pulumi_proxy_url = (
+        f"http://{paseo_envoy_proxy.PROXY_NAME}.{NAMESPACE}.svc.cluster.local:"
+        f"{paseo_envoy_proxy.PROXY_PORT}"
+    )
+
     paseo = k8s.apps.v1.Deployment(
         "paseo",
         metadata=ObjectMetaArgs(
@@ -407,14 +423,18 @@ def register(namespace):
                                         )
                                     ),
                                 ),
+                                # No real Pulumi token here: the pod holds a placeholder and
+                                # sends everything through the injecting proxy (Option B).
                                 k8s.core.v1.EnvVarArgs(
                                     name="PULUMI_ACCESS_TOKEN",
-                                    value_from=k8s.core.v1.EnvVarSourceArgs(
-                                        secret_key_ref=k8s.core.v1.SecretKeySelectorArgs(
-                                            name="paseo-secrets",
-                                            key="pulumi-access-token",
-                                        )
-                                    ),
+                                    # Envoy overwrites this on the way out, so the value is
+                                    # irrelevant -- but the CLI refuses to run authenticated
+                                    # calls without *some* token set.
+                                    value="injected-by-proxy",
+                                ),
+                                k8s.core.v1.EnvVarArgs(
+                                    name="PULUMI_BACKEND_URL",
+                                    value=pulumi_proxy_url,
                                 ),
                                 # Ops panel usage widget.
                                 k8s.core.v1.EnvVarArgs(
@@ -575,6 +595,8 @@ def register(namespace):
                 paseo_secrets,
                 paseo_cline_secret,
                 paseo_sa,
+                # The pod talks to the proxy for every Pulumi call.
+                pulumi_proxy,
             ],
             ignore_changes=[
                 # KEDA owns the replica count now (scale to zero).

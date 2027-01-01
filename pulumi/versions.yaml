@@ -62,3 +62,6 @@ forgejo_image_tag: 17.0.5-rootless
 
 # renovate: datasource=docker depName=postgres
 forgejo_postgres_image_tag: 17-alpine
+
+# renovate: datasource=docker depName=envoyproxy/envoy
+envoy_image_tag: v1.39.6
