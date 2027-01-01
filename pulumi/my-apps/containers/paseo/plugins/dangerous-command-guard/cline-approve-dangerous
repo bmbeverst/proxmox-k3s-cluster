@@ -13,6 +13,7 @@ Usage (run this YOURSELF in a real terminal):
 It refuses to run without a TTY, so an agent with a shell tool cannot grant
 itself approval.
 """
+
 import argparse
 import json
 import os

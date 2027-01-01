@@ -20,6 +20,7 @@ screen is repainted from scratch. VT switching does not work here - the getty
 autostart draws a login prompt on any VT that is switched to, and with no getty
 the framebuffer just keeps the X image.
 """
+
 import fcntl
 import os
 import select
