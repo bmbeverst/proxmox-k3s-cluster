@@ -18,8 +18,7 @@ spec:
   # memory-pressured.
   bootstrap: false
   valuesContent: |-
-    # Phase 2 complete: Cilium is the primary CNI; phase 3 flips kubeProxyReplacement;
-    # phase 4 flips l2announcements.
+    # Phase 3: Cilium replaces kube-proxy; phase 4 flips l2announcements.
     ipam:
       mode: cluster-pool
       operator:
@@ -38,7 +37,10 @@ spec:
     bpf:
       # Keep kernel host routing for now; revisit in phase 3/4.
       hostLegacyRouting: true
-    kubeProxyReplacement: "false"
+    kubeProxyReplacement: "true"
+    # API VIP owned by kube-vip; needed once kube-proxy is gone.
+    k8sServiceHost: "10.10.1.99"
+    k8sServicePort: "6443"
     l2announcements:
       # Requires kubeProxyReplacement=true; enabled in phase 4 only.
       enabled: false

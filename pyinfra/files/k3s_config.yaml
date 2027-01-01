@@ -23,9 +23,10 @@ node-taint:
 disable:
   - servicelb
 
-# Cilium owns the CNI; k3s must not run flannel.
+# Cilium owns the CNI, network policy and service load balancing.
 flannel-backend: none
 disable-network-policy: true
+disable-kube-proxy: true
 {% endif %}
 
 {% if k3s_role == 'agent' %}
