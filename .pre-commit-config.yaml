@@ -49,11 +49,16 @@ repos:
         entry: python3 -c "import sys,tomllib; [tomllib.load(open(p,'rb')) for p in sys.argv[1:]]"
         language: system
         types: [toml]
-      # Project-wide check, so filenames are irrelevant; CI installs the plugin deps first.
+      # Project-wide check, so filenames are irrelevant. The panel's deps are
+      # gitignored (they otherwise exist only inside the image build), so install
+      # them once when the hook finds no local tsc; CI runs the same `npm ci`
+      # beforehand, which makes this a no-op there.
       - id: ts-typecheck
         name: tsc --noEmit
         entry: >-
-          bash -c 'cd pulumi/my-apps/containers/paseo/plugins/paseo-ops-panel && ./node_modules/.bin/tsc --noEmit'
+          bash -c 'cd pulumi/my-apps/containers/paseo/plugins/paseo-ops-panel || exit 1;
+          [ -x node_modules/.bin/tsc ] || npm ci --no-audit --no-fund;
+          ./node_modules/.bin/tsc --noEmit'
         language: system
         files: ^pulumi/my-apps/containers/paseo/plugins/paseo-ops-panel/
         pass_filenames: false
