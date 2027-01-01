@@ -3,6 +3,8 @@ Stage the Cilium HelmChart manifest on the k3s servers.
 
 k3s's helm-controller installs any HelmChart CR in the server manifests directory,
 so running this applies Cilium. Phase 2 only; do not run during phase 1.
+After merging a Renovate chart bump, run this again to upgrade, then check the
+DaemonSet/operator rollouts.
 
     pyinfra inventory.py install_cilium.py --limit k3s_servers
 """

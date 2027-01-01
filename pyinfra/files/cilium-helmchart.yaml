@@ -1,5 +1,6 @@
 # Kubernetes manifests directory is watched by k3s's helm-controller, so this
 # file applies Cilium as soon as pyinfra stages it on a server (phase 2).
+# Upgrade: merge the Renovate MR, then run `make -C pyinfra cilium` and check the rollouts.
 # Pin floor: 1.20.2 contains #46399 via #48550 (L2 announcement + ETP=Local fix).
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
