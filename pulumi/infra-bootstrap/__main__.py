@@ -95,36 +95,38 @@ service_account = core.v1.ServiceAccount(
 # Create required ClusterRoleBinding for system:auth-delegator
 auth_delegator_binding = rbac.v1.ClusterRoleBinding(
     "pulumi-operator-auth-delegator",
-    metadata={"name": "pulumi-kubernetes-operator:pulumi:system:auth-delegator"},
-    role_ref={
-        "apiGroup": "rbac.authorization.k8s.io",
-        "kind": "ClusterRole",
-        "name": "system:auth-delegator",
-    },
+    metadata=ObjectMetaArgs(
+        name="pulumi-kubernetes-operator:pulumi:system:auth-delegator"
+    ),
+    role_ref=rbac.v1.RoleRefArgs(
+        api_group="rbac.authorization.k8s.io",
+        kind="ClusterRole",
+        name="system:auth-delegator",
+    ),
     subjects=[
-        {
-            "kind": "ServiceAccount",
-            "name": "pulumi",
-            "namespace": "pulumi-kubernetes-operator",
-        }
+        rbac.v1.SubjectArgs(
+            kind="ServiceAccount",
+            name="pulumi",
+            namespace="pulumi-kubernetes-operator",
+        )
     ],
 )
 
 # Add cluster-admin permissions if your Stack manages Kubernetes resources
 cluster_admin_binding = rbac.v1.ClusterRoleBinding(
     "pulumi-operator-cluster-admin",
-    metadata={"name": "pulumi-kubernetes-operator:pulumi:cluster-admin"},
-    role_ref={
-        "apiGroup": "rbac.authorization.k8s.io",
-        "kind": "ClusterRole",
-        "name": "cluster-admin",
-    },
+    metadata=ObjectMetaArgs(name="pulumi-kubernetes-operator:pulumi:cluster-admin"),
+    role_ref=rbac.v1.RoleRefArgs(
+        api_group="rbac.authorization.k8s.io",
+        kind="ClusterRole",
+        name="cluster-admin",
+    ),
     subjects=[
-        {
-            "kind": "ServiceAccount",
-            "name": "pulumi",
-            "namespace": "pulumi-kubernetes-operator",
-        }
+        rbac.v1.SubjectArgs(
+            kind="ServiceAccount",
+            name="pulumi",
+            namespace="pulumi-kubernetes-operator",
+        )
     ],
 )
 

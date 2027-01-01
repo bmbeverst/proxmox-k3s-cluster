@@ -3,7 +3,22 @@ import pathlib
 from typing import NotRequired, TypedDict
 
 import pulumi
-import pulumi_proxmoxve as proxmoxve
+from pulumi_proxmoxve.vm_legacy import (
+    VmLegacy,
+    VmLegacyAgentArgs,
+    VmLegacyCloneArgs,
+    VmLegacyCpuArgs,
+    VmLegacyDiskArgs,
+    VmLegacyInitializationArgs,
+    VmLegacyInitializationIpConfigArgs,
+    VmLegacyInitializationIpConfigIpv4Args,
+    VmLegacyInitializationUserAccountArgs,
+    VmLegacyMemoryArgs,
+    VmLegacyNetworkDeviceArgs,
+    VmLegacyOperatingSystemArgs,
+    VmLegacySerialDeviceArgs,
+    VmLegacyVgaArgs,
+)
 
 
 class NodeConfig(TypedDict):
@@ -113,96 +128,96 @@ for node in NODES:
     full_clone = node.get("full_clone", DEFAULT_FULL_CLONE)
 
     disks = [
-        {
-            "interface": "scsi0",
-            "datastore_id": datastore,
-            "iothread": True,
-            "cache": disk_cache,
-            "aio": "io_uring",
-            "backup": False,
-            "replicate": False,
-            "discard": "ignore",
-            "ssd": False,
-            "size": disk_gb,
-        },
+        VmLegacyDiskArgs(
+            interface="scsi0",
+            datastore_id=datastore,
+            iothread=True,
+            cache=disk_cache,
+            aio="io_uring",
+            backup=False,
+            replicate=False,
+            discard="ignore",
+            ssd=False,
+            size=disk_gb,
+        ),
     ]
     if pool_disk_gb:
         disks.append(
-            {
-                "interface": "scsi1",
-                "datastore_id": datastore,
-                "iothread": True,
-                "cache": "none",
-                "aio": "io_uring",
-                "backup": False,
-                "replicate": False,
-                "discard": "ignore",
-                "ssd": False,
-                "size": pool_disk_gb,
-            }
+            VmLegacyDiskArgs(
+                interface="scsi1",
+                datastore_id=datastore,
+                iothread=True,
+                cache="none",
+                aio="io_uring",
+                backup=False,
+                replicate=False,
+                discard="ignore",
+                ssd=False,
+                size=pool_disk_gb,
+            )
         )
 
-    vm = proxmoxve.vm.VirtualMachine(
+    vm = VmLegacy(
         name,
         node_name=node_name,
         vm_id=vm_id,
         name=name,
-        clone={
-            "vm_id": TEMPLATE_VM_ID,
-            "node_name": TEMPLATE_NODE,
-            "full": full_clone,
+        clone=VmLegacyCloneArgs(
+            vm_id=TEMPLATE_VM_ID,
+            node_name=TEMPLATE_NODE,
+            full=full_clone,
             # `datastore_id` only valid for full clones; PVE rejects otherwise.
-            **({"datastore_id": datastore} if full_clone else {}),
-        },
-        agent={
-            "enabled": True,
-            "trim": True,  # fstrim_cloned_disks
-        },
-        cpu={
-            "type": "host",
-            "cores": cores,
-        },
-        memory={
-            "dedicated": memory_mb,
-        },
-        operating_system={
-            "type": "l26",
-        },
+            datastore_id=datastore if full_clone else None,
+        ),
+        agent=VmLegacyAgentArgs(
+            enabled=True,
+            trim=True,  # fstrim_cloned_disks
+        ),
+        cpu=VmLegacyCpuArgs(
+            type="host",
+            cores=cores,
+        ),
+        memory=VmLegacyMemoryArgs(
+            dedicated=memory_mb,
+        ),
+        operating_system=VmLegacyOperatingSystemArgs(
+            type="l26",
+        ),
         scsi_hardware="virtio-scsi-single",
         disks=disks,
         # Root-only fields; template 9002 provides them (see ignore_changes).
         network_devices=[
-            {
-                "bridge": BRIDGE,
-                "model": "virtio",
-            }
+            VmLegacyNetworkDeviceArgs(
+                bridge=BRIDGE,
+                model="virtio",
+            )
         ],
         serial_devices=[
-            {
-                "device": "socket",
-            }
+            VmLegacySerialDeviceArgs(
+                device="socket",
+            )
         ],
-        vga={
-            "type": "serial0",
-        },
+        vga=VmLegacyVgaArgs(
+            type="serial0",
+        ),
         tablet_device=False,
         on_boot=ON_BOOT,
-        initialization={
-            "datastore_id": datastore,
-            "type": "nocloud",
-            "ip_configs": [
-                {
-                    "ipv4": {
-                        "address": ip,
-                        "gateway": GATEWAY,
-                    },
-                }
+        initialization=VmLegacyInitializationArgs(
+            datastore_id=datastore,
+            type="nocloud",
+            ip_configs=[
+                VmLegacyInitializationIpConfigArgs(
+                    ipv4=VmLegacyInitializationIpConfigIpv4Args(
+                        address=ip,
+                        gateway=GATEWAY,
+                    ),
+                )
             ],
-            "user_account": {
-                "username": CLOUDINIT_USER,
-                "keys": [ssh_public_key],
-            },
-        },
+            user_account=VmLegacyInitializationUserAccountArgs(
+                username=CLOUDINIT_USER,
+                keys=[ssh_public_key],
+            ),
+        ),
         # Ignore harmless drift; updates shouldn't "fix" it.
         opts=pulumi.ResourceOptions(
             ignore_changes=[
