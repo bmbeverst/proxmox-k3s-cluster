@@ -206,6 +206,23 @@
       ]
     },
     {
+      "description": "Cilium CNI chart: 1.20.x patches only, manual upgrade via pyinfra (merging alone does not deploy)",
+      "matchDatasources": [
+        "helm"
+      ],
+      "matchDepNames": [
+        "cilium"
+      ],
+      "allowedVersions": "/^1\\.20\\.\\d+$/",
+      "automerge": false,
+      "prBodyNotes": [
+        "Merging this MR only updates `pyinfra/files/cilium-helmchart.yaml`; it does not touch the cluster.",
+        "After review and merge, apply from the dev box: `make -C pyinfra cilium` (stages the HelmChart on all k3s servers; k3s helm-controller upgrades Cilium).",
+        "Verify: `kubectl -n kube-system rollout status ds/cilium`, `kubectl -n kube-system rollout status deploy/cilium-operator`, then check `kubectl -n kube-system get pods -l k8s-app=cilium` and the Cilium dashboard/alerts.",
+        "For a Cilium 1.21+ minor upgrade, update the plan/version floor and remove or change the `allowedVersions` rule deliberately."
+      ]
+    },
+    {
       "description": "Piraeus chart: GitHub releases carry the timestamps the OCI registry lacks",
       "matchManagers": [
         "helmv3"

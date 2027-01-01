@@ -85,6 +85,20 @@ uv run --group infra pyinfra inventory.py install_node_exporter.py --limit pve_h
 
 `pve_hosts` (the hypervisors) connect as root and have no sudo, so their operations must not pass `_sudo=True`. Everything else targets the k3s nodes through `k3s_servers` / `k3s_agents`.
 
+Cilium's HelmChart manifest lives at `pyinfra/files/cilium-helmchart.yaml` and is installed by
+k3s's helm-controller after pyinfra stages it into the server manifests directory. Renovate
+tracks 1.20.x patch releases with automerge disabled; merging its MR does not deploy. To
+upgrade after review, run from the repo root:
+
+```bash
+make -C pyinfra cilium
+kubectl -n kube-system rollout status ds/cilium
+kubectl -n kube-system rollout status deploy/cilium-operator
+```
+
+A 1.21+ minor upgrade is a deliberate chart/values change: update this pin and the Cilium
+plan's `allowedVersions` rule by hand.
+
 ### Pulumi
 
 This the code to manage the kubernetes cluster using Pulumi. It provides a declarative way to define the infrastructure for the Kubernetes cluster, including the nodes, networking, and storage. The project uses Pulumi to automate the deployment of k3s across multiple Flatcar nodes, ensuring consistent configuration and automated setup of the cluster.
