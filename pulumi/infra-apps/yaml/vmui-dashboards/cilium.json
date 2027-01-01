@@ -1,0 +1,134 @@
+{
+  "title": "Cilium",
+  "rows": [
+    {
+      "title": "Health",
+      "panels": [
+        {
+          "title": "Agents ready",
+          "width": 4,
+          "expr": [
+            "count(kube_pod_status_ready{namespace=\"kube-system\",condition=\"true\"} == 1 and on (namespace, pod) kube_pod_owner{namespace=\"kube-system\",owner_kind=\"DaemonSet\",owner_name=\"cilium\"})",
+            "count(kube_node_info)"
+          ],
+          "alias": ["ready", "nodes"]
+        },
+        {
+          "title": "Operator unavailable replicas",
+          "width": 4,
+          "expr": [
+            "sum(kube_deployment_status_replicas_unavailable{namespace=\"kube-system\",deployment=\"cilium-operator\"}) default 0"
+          ]
+        },
+        {
+          "title": "Cilium scrape targets up",
+          "width": 4,
+          "expr": [
+            "count(up{job=~\"cilium-.*\"} == 1) by (job)"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Agents",
+      "panels": [
+        {
+          "title": "Managed endpoints per node",
+          "width": 6,
+          "expr": [
+            "sum(cilium_endpoint) by (node)"
+          ]
+        },
+        {
+          "title": "Endpoint states",
+          "width": 6,
+          "expr": [
+            "sum(cilium_endpoint_state) by (endpoint_state)"
+          ]
+        },
+        {
+          "title": "IPAM capacity per node",
+          "width": 6,
+          "expr": [
+            "sum(cilium_ipam_capacity) by (node)"
+          ]
+        },
+        {
+          "title": "BPF map pressure",
+          "width": 6,
+          "expr": [
+            "max(cilium_bpf_map_pressure) by (map_name)"
+          ]
+        },
+        {
+          "title": "Drops in 5m",
+          "width": 6,
+          "expr": [
+            "sum(rate(cilium_drop_count_total[5m])) by (reason)"
+          ]
+        },
+        {
+          "title": "Service events in 5m",
+          "width": 6,
+          "expr": [
+            "sum(rate(cilium_services_events_total[5m])) by (action)"
+          ]
+        },
+        {
+          "title": "Controllers failing",
+          "width": 4,
+          "expr": [
+            "sum(cilium_controllers_failing)"
+          ]
+        },
+        {
+          "title": "Node connectivity",
+          "width": 8,
+          "expr": [
+            "sum(cilium_node_health_connectivity_status) by (status)"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Hubble",
+      "panels": [
+        {
+          "title": "Flows processed in 5m",
+          "width": 6,
+          "expr": [
+            "sum(rate(hubble_flows_processed_total[5m])) by (verdict)"
+          ]
+        },
+        {
+          "title": "Drops in 5m",
+          "width": 6,
+          "expr": [
+            "sum(rate(hubble_drop_total[5m])) by (reason)"
+          ]
+        },
+        {
+          "title": "DNS queries in 5m",
+          "width": 6,
+          "expr": [
+            "sum(rate(hubble_dns_queries_total[5m])) by (rcode)"
+          ]
+        },
+        {
+          "title": "HTTP requests in 5m",
+          "width": 6,
+          "expr": [
+            "sum(rate(hubble_http_requests_total[5m])) by (status)"
+          ]
+        },
+        {
+          "title": "Relay gRPC handled in 5m",
+          "width": 6,
+          "expr": [
+            "sum(rate(grpc_server_handled_total{job=\"cilium-hubble-relay\"}[5m])) by (grpc_code)"
+          ]
+        }
+      ]
+    }
+  ]
+}

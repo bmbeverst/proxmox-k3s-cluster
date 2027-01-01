@@ -310,6 +310,37 @@ groups:
             Bouncers keep serving cached decisions, but no new bans or
             community blocklists arrive while the LAPI is down.
 
+  - name: cilium
+    rules:
+      - alert: CiliumAgentNotReady
+        expr: >-
+          (kube_pod_status_ready{namespace="kube-system",condition="true"} == 0
+          and on(namespace, pod)
+          kube_pod_owner{namespace="kube-system",owner_kind="DaemonSet",owner_name="cilium"})
+          * on(namespace, pod) group_left(node)
+          kube_pod_info{namespace="kube-system"}
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Cilium agent on {{ $labels.node }} is not ready"
+          description: >-
+            Pods on that node lack a working Cilium datapath until the agent is
+            Ready: kubectl -n kube-system get pod -l k8s-app=cilium -o wide.
+
+      - alert: CiliumOperatorDown
+        expr: >-
+          (kube_deployment_status_replicas_unavailable{namespace="kube-system",deployment="cilium-operator"} > 0)
+          or (up{job="cilium-operator"} == 0)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Cilium operator is unavailable or not scrapeable"
+          description: >-
+            IPAM, identity GC and policy sync stop while the operator is down:
+            kubectl -n kube-system logs deploy/cilium-operator.
+
   - name: backups
     rules:
       - alert: BackupStale

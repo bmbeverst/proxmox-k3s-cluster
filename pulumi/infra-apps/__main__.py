@@ -1290,6 +1290,7 @@ vmsingle = k8s.helm.v3.Release(
                                             "|kube_replicaset_owner"
                                             "|kube_job_owner"
                                             "|kube_pod_status_phase"
+                                            "|kube_pod_status_ready"
                                             "|kube_pod_container_resource_requests"
                                             "|kube_pod_container_resource_limits"
                                             "|kube_pod_container_status_last_terminated_reason"
@@ -1599,6 +1600,182 @@ vmsingle = k8s.helm.v3.Release(
                                         ],
                                         "action": "keep",
                                         "regex": "metrics",
+                                    },
+                                ],
+                            },
+                            # Cilium (phase 2+). Agents and operator are hostNetwork, so
+                            # their pod-role targets are the node IPs on 9962/9963.
+                            {
+                                "job_name": "cilium-agent",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "pod",
+                                        "namespaces": {"names": ["kube-system"]},
+                                    }
+                                ],
+                                "honor_timestamps": False,
+                                "relabel_configs": [
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_label_k8s_app"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "cilium",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_container_port_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "prometheus",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_node_name"
+                                        ],
+                                        "target_label": "node",
+                                    },
+                                    {
+                                        "action": "labelmap",
+                                        "regex": "__meta_kubernetes_pod_label_(.+)",
+                                    },
+                                ],
+                                "metric_relabel_configs": [
+                                    {
+                                        "source_labels": ["__name__"],
+                                        "action": "keep",
+                                        "regex": "cilium_.*",
+                                    },
+                                ],
+                            },
+                            # Hubble metrics share the agent pod (port 9965).
+                            {
+                                "job_name": "cilium-hubble",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "pod",
+                                        "namespaces": {"names": ["kube-system"]},
+                                    }
+                                ],
+                                "honor_timestamps": False,
+                                "relabel_configs": [
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_label_k8s_app"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "cilium",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_container_port_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "hubble-metrics",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_node_name"
+                                        ],
+                                        "target_label": "node",
+                                    },
+                                    {
+                                        "action": "labelmap",
+                                        "regex": "__meta_kubernetes_pod_label_(.+)",
+                                    },
+                                ],
+                                "metric_relabel_configs": [
+                                    {
+                                        "source_labels": ["__name__"],
+                                        "action": "keep",
+                                        "regex": "hubble_.*",
+                                    },
+                                ],
+                            },
+                            {
+                                "job_name": "cilium-operator",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "pod",
+                                        "namespaces": {"names": ["kube-system"]},
+                                    }
+                                ],
+                                "honor_timestamps": False,
+                                "relabel_configs": [
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_label_app_kubernetes_io_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "cilium-operator",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_container_port_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "prometheus",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_node_name"
+                                        ],
+                                        "target_label": "node",
+                                    },
+                                    {
+                                        "action": "labelmap",
+                                        "regex": "__meta_kubernetes_pod_label_(.+)",
+                                    },
+                                ],
+                                "metric_relabel_configs": [
+                                    {
+                                        "source_labels": ["__name__"],
+                                        "action": "keep",
+                                        "regex": "cilium_.*",
+                                    },
+                                ],
+                            },
+                            # Hubble relay gRPC metrics (port 9966, pod-network IP).
+                            {
+                                "job_name": "cilium-hubble-relay",
+                                "kubernetes_sd_configs": [
+                                    {
+                                        "role": "pod",
+                                        "namespaces": {"names": ["kube-system"]},
+                                    }
+                                ],
+                                "honor_timestamps": False,
+                                "relabel_configs": [
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_label_k8s_app"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "hubble-relay",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_container_port_name"
+                                        ],
+                                        "action": "keep",
+                                        "regex": "prometheus",
+                                    },
+                                    {
+                                        "source_labels": [
+                                            "__meta_kubernetes_pod_node_name"
+                                        ],
+                                        "target_label": "node",
+                                    },
+                                    {
+                                        "action": "labelmap",
+                                        "regex": "__meta_kubernetes_pod_label_(.+)",
+                                    },
+                                ],
+                                "metric_relabel_configs": [
+                                    {
+                                        "source_labels": ["__name__"],
+                                        "action": "keep",
+                                        "regex": "grpc_server_.*",
                                     },
                                 ],
                             },
