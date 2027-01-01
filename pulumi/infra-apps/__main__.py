@@ -1999,7 +1999,7 @@ reloader = k8s.helm.v3.Release(
                 "deployment": {
                     "resources": {
                         "requests": {"cpu": "10m", "memory": "96Mi"},
-                        "limits": {"memory": "128Mi"},
+                        "limits": {"memory": "192Mi"},
                     },
                 },
             },
