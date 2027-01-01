@@ -302,6 +302,20 @@
     },
     {
       "customType": "regex",
+      "description": "Cilium HelmChart manifest: chart version pinned for k3s helm-controller",
+      "managerFilePatterns": [
+        "/pyinfra/files/cilium-helmchart\\.yaml$/"
+      ],
+      "matchStrings": [
+        "chart:\\s+cilium\\s+version:\\s+(?<currentValue>[^\\s#]+)"
+      ],
+      "depNameTemplate": "cilium",
+      "datasourceTemplate": "helm",
+      "registryUrlTemplate": "https://helm.cilium.io",
+      "versioningTemplate": "helm"
+    },
+    {
+      "customType": "regex",
       "description": "apt pins in Dockerfiles: the renovate comment names the Debian suite, datasource reads deb.debian.org",
       "managerFilePatterns": [
         "/(^|/)Dockerfile$/"
