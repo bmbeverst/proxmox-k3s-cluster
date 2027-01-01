@@ -32,6 +32,24 @@ with open(
 ) as f:
     _RENDER_CFB_CONFIG = f.read()
 PULL_SECRET = "crowdsec-regcred"
+# Chart 0.24.3 always registers the agent machine; replays fail with "already exist".
+_AGENT_INIT_SCRIPT = """\
+set -eu
+umask 077
+chmod 700 /tmp_config
+until nc "$LAPI_HOST" "$LAPI_PORT" -z; do
+  echo waiting for lapi to start
+  sleep 5
+done
+creds=/tmp_config/local_api_credentials.yaml
+if [ -s "$creds" ]; then
+  exit 0
+fi
+ln -s /staging/etc/crowdsec /etc/crowdsec
+cscli lapi register --machine "$USERNAME" -u "$LAPI_URL" --token "$REGISTRATION_TOKEN" -f "${creds}.new"
+chmod 600 "${creds}.new"
+mv -f "${creds}.new" "$creds"
+"""
 
 NAMESPACE = "crowdsec"
 ACQUISITION = [
@@ -214,6 +232,29 @@ def register(control_plane_tolerations):
             timeout=600,
         ),
         opts=ResourceOptions(depends_on=[namespace, keys]),
+    )
+
+    # Make the chart's agent registration idempotent across pod restarts.
+    k8s.apps.v1.DaemonSetPatch(
+        "crowdsec-agent-init",
+        metadata=k8s.meta.v1.ObjectMetaPatchArgs(
+            name="crowdsec-agent",
+            namespace=NAMESPACE,
+            annotations={"pulumi.com/patchForce": "true"},
+        ),
+        spec=k8s.apps.v1.DaemonSetSpecPatchArgs(
+            template=k8s.core.v1.PodTemplateSpecPatchArgs(
+                spec=k8s.core.v1.PodSpecPatchArgs(
+                    init_containers=[
+                        k8s.core.v1.ContainerPatchArgs(
+                            name="wait-for-lapi-and-register",
+                            command=["sh", "-c", _AGENT_INIT_SCRIPT],
+                        )
+                    ]
+                )
+            )
+        ),
+        opts=ResourceOptions(depends_on=[release]),
     )
 
     # Key by reference, so it never lands in the Middleware spec.
