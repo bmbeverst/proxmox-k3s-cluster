@@ -1,0 +1,16 @@
+# Phase 2 only: per-node opt-in for the Cilium migration (from the Cilium migration guide).
+# Apply with kubectl, then label a node io.cilium.migration/cilium-default=true.
+apiVersion: cilium.io/v2
+kind: CiliumNodeConfig
+metadata:
+  namespace: kube-system
+  name: cilium-default
+spec:
+  nodeSelector:
+    matchLabels:
+      io.cilium.migration/cilium-default: "true"
+  defaults:
+    write-cni-conf-when-ready: /host/etc/cni/net.d/05-cilium.conflist
+    custom-cni-conf: "false"
+    cni-chaining-mode: "none"
+    cni-exclusive: "true"

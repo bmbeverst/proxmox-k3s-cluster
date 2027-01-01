@@ -1,0 +1,94 @@
+# Kubernetes manifests directory is watched by k3s's helm-controller, so this
+# file applies Cilium as soon as pyinfra stages it on a server (phase 2).
+# Pin floor: 1.20.2 contains #46399 via #48550 (L2 announcement + ETP=Local fix).
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: cilium
+  namespace: kube-system
+spec:
+  repo: https://helm.cilium.io
+  chart: cilium
+  version: 1.20.6
+  targetNamespace: kube-system
+  failurePolicy: retry
+  # Non-bootstrap runs the helm job on any ready node (node5 has headroom) and
+  # uses the existing flannel pod network during migration. bootstrap: true pins
+  # the job to a control-plane node, where node1/node2 are memory-pressured.
+  bootstrap: false
+  valuesContent: |-
+    # Phase 2 migration values. Post-migration flips customConf/policyEnforcementMode;
+    # phase 3 flips kubeProxyReplacement; phase 4 flips l2announcements.
+    ipam:
+      mode: cluster-pool
+      operator:
+        clusterPoolIPv4PodCIDRList:
+          - "10.44.0.0/16"
+    routingMode: tunnel
+    tunnelProtocol: vxlan
+    tunnelPort: 8473
+    cni:
+      # No CNI conf until the per-node CiliumNodeConfig selects a node.
+      customConf: true
+      uninstall: false
+      # k3s containerd paths, verified on all nodes; /opt/cni/bin does not exist.
+      # hostConfDirMountPath stays /host/etc/cni/net.d for the migration config.
+      confPath: /var/lib/rancher/k3s/agent/etc/cni/net.d
+      binPath: /var/lib/rancher/k3s/data/cni
+    bpf:
+      # Migration: route between the Cilium and flannel overlays.
+      hostLegacyRouting: true
+    kubeProxyReplacement: "false"
+    l2announcements:
+      # Requires kubeProxyReplacement=true; enabled in phase 4 only.
+      enabled: false
+    policyEnforcementMode: "never"
+    envoy:
+      # 1.20.6 defaults the standalone hostNetwork Envoy DS on for new installs;
+      # leave it off until phase 5 needs L7/Gateway.
+      enabled: false
+    prometheus:
+      enabled: true
+    hubble:
+      enabled: true
+      metrics:
+        enabled:
+          - "dns:query;ignoreAAAA"
+          - drop
+          - tcp
+          - flow
+          - icmp
+          - httpV2
+      relay:
+        enabled: true
+        prometheus:
+          enabled: true
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+    operator:
+      replicas: 1
+      unmanagedPodWatcher:
+        # Migration: do not restart pods not yet managed by Cilium.
+        restart: false
+      prometheus:
+        enabled: true
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 500m
+          memory: 256Mi
+    # cilium-agent (DaemonSet) resources.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 1000m
+        memory: 512Mi

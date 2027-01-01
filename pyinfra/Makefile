@@ -12,3 +12,6 @@ uninstall:
 
 install:
 	uv run --group infra pyinfra --debug inventory.py install_k3s.py -vvv
+
+cilium:
+	uv run --group infra pyinfra --debug inventory.py install_cilium.py --limit k3s_servers -vvv
