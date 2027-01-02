@@ -405,17 +405,19 @@ groups:
 
       - alert: PveMemoryPressure
         expr: >-
-          (node_memory_MemAvailable_bytes{job="pve"}
+          ((node_memory_MemAvailable_bytes{job="pve"}
+          + clamp_min(node_zfs_arc_size{job="pve"} - node_zfs_arc_c_min{job="pve"}, 0))
           / node_memory_MemTotal_bytes{job="pve"} < 0.12)
           and on (instance) rate(node_vmstat_pswpin{job="pve"}[15m]) > 0
-        for: 15m
+        for: 30m
         labels:
           severity: warning
         annotations:
           summary: "{{ $labels.instance }} has {{ $value | humanizePercentage }} memory available"
           description: >-
-            VMs plus ARC have eaten the host's headroom and it is now swapping
-            guest pages; swap on a spinning pool is what turns it into a stall.
+            VMs have eaten the host's headroom (counting ZFS ARC above arc_c_min
+            as reclaimable) and it is now swapping guest pages; swap on a
+            spinning pool is what turns it into a stall.
 
       - alert: PveSwapping
         expr: >-
