@@ -1,6 +1,6 @@
 """Forgejo on k3s, own `forgejo` namespace.
 
-- Rootless image; HTTPS only, Traefik serves forgejo.lenatin.org.
+- Rootless image; HTTPS only, Cilium Gateway serves forgejo.lenatin.org.
 - Repositories and LFS on `linstor-r2-snap`; PostgreSQL on `linstor-r1-snap`.
 - Secrets: forgejoDbPassword, forgejoSecretKey (infra-apps stack).
 """
@@ -84,15 +84,6 @@ WORKER_ONLY = k8s.core.v1.AffinityArgs(
 )
 
 
-def _forgejo_route():
-    """Hostname route to the app Service."""
-    return {
-        "match": f"Host(`{FORGEJO_HOST}`)",
-        "kind": "Rule",
-        "services": [{"name": "forgejo", "port": "http"}],
-    }
-
-
 def _secret_env(name, secret, key):
     return k8s.core.v1.EnvVarArgs(
         name=name,
@@ -102,7 +93,7 @@ def _secret_env(name, secret, key):
     )
 
 
-def register():
+def register(gateway):
     """Create the namespace, Secrets, PVCs, both Deployments and the hostname route."""
     namespace = k8s.core.v1.Namespace(
         "forgejo",
@@ -417,7 +408,7 @@ def register():
         ),
     )
 
-    # Traefik only: an LB VIP serves plain HTTP, where Secure cookies break login.
+    # Gateway only: an LB VIP serves plain HTTP, where Secure cookies break login.
     forgejo_service = k8s.core.v1.Service(
         "forgejo",
         metadata=ObjectMetaArgs(name="forgejo", namespace=NAMESPACE),
@@ -432,53 +423,59 @@ def register():
         opts=pulumi.ResourceOptions(depends_on=[namespace, forgejo]),
     )
 
-    # Default TLSOption demands the Cloudflare client cert; that breaks LAN clients.
-    forgejo_tls = CustomResource(
-        "forgejo-tls-option",
-        api_version="traefik.io/v1alpha1",
-        kind="TLSOption",
-        metadata=ObjectMetaArgs(name="forgejo", namespace=NAMESPACE),
-        spec={"minVersion": "VersionTLS12"},
-        opts=pulumi.ResourceOptions(depends_on=[forgejo_service]),
-    )
-
-    # Plain http redirects here; Traefik has no cluster-wide redirect.
-    forgejo_redirect = CustomResource(
-        "forgejo-https-redirect",
-        api_version="traefik.io/v1alpha1",
-        kind="Middleware",
-        metadata=ObjectMetaArgs(name="forgejo-https-redirect", namespace=NAMESPACE),
-        spec={"redirectScheme": {"scheme": "https", "permanent": True}},
-        opts=pulumi.ResourceOptions(depends_on=[forgejo_service]),
-    )
-
-    # One IngressRoute per entrypoint: redirect on `web`, serve on `websecure`.
     CustomResource(
-        "forgejo-ingressroute-web",
-        api_version="traefik.io/v1alpha1",
-        kind="IngressRoute",
-        metadata=ObjectMetaArgs(name="forgejo-web", namespace=NAMESPACE),
+        "forgejo-httproute",
+        api_version="gateway.networking.k8s.io/v1",
+        kind="HTTPRoute",
+        metadata=ObjectMetaArgs(name="forgejo", namespace=NAMESPACE),
         spec={
-            "entryPoints": ["web"],
-            "routes": [
+            "parentRefs": [
                 {
-                    **_forgejo_route(),
-                    "middlewares": [{"name": "forgejo-https-redirect"}],
+                    "name": "lenatin",
+                    "namespace": "kube-system",
+                    "sectionName": "websecure",
+                }
+            ],
+            "hostnames": [FORGEJO_HOST],
+            "rules": [
+                {
+                    "matches": [{"path": {"type": "PathPrefix", "value": "/"}}],
+                    "backendRefs": [{"name": "forgejo", "port": 80}],
                 }
             ],
         },
-        opts=pulumi.ResourceOptions(depends_on=[forgejo_redirect]),
+        opts=pulumi.ResourceOptions(depends_on=[forgejo_service, gateway]),
     )
 
     CustomResource(
-        "forgejo-ingressroute",
-        api_version="traefik.io/v1alpha1",
-        kind="IngressRoute",
-        metadata=ObjectMetaArgs(name="forgejo", namespace=NAMESPACE),
+        "forgejo-httproute-web",
+        api_version="gateway.networking.k8s.io/v1",
+        kind="HTTPRoute",
+        metadata=ObjectMetaArgs(name="forgejo-web", namespace=NAMESPACE),
         spec={
-            "entryPoints": ["websecure"],
-            "routes": [_forgejo_route()],
-            "tls": {"options": {"name": "forgejo"}},
+            "parentRefs": [
+                {
+                    "name": "lenatin",
+                    "namespace": "kube-system",
+                    "sectionName": "web",
+                }
+            ],
+            "hostnames": [FORGEJO_HOST],
+            "rules": [
+                {
+                    "matches": [{"path": {"type": "PathPrefix", "value": "/"}}],
+                    "filters": [
+                        {
+                            "type": "RequestRedirect",
+                            "requestRedirect": {
+                                "scheme": "https",
+                                "statusCode": 301,
+                                "port": 443,
+                            },
+                        }
+                    ],
+                }
+            ],
         },
-        opts=pulumi.ResourceOptions(depends_on=[forgejo_tls]),
+        opts=pulumi.ResourceOptions(depends_on=[forgejo_service, gateway]),
     )

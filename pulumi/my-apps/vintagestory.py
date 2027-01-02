@@ -490,6 +490,42 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace, vints, vints_standin]),
     )
 
+    # Cilium enforces CrowdSec bans on the game port (TCP + UDP).
+    CustomResource(
+        "vints-game-bouncer",
+        api_version="cilium.io/v2",
+        kind="CiliumNetworkPolicy",
+        metadata=ObjectMetaArgs(name="vints-game-bouncer", namespace=NAMESPACE),
+        spec={
+            "endpointSelector": {"matchLabels": {"app": "vints-standin"}},
+            "enableDefaultDeny": {"ingress": False},
+            "ingressDeny": [
+                {
+                    "fromCIDRSet": [
+                        {
+                            "cidrGroupSelector": {
+                                "matchLabels": {
+                                    "app.kubernetes.io/managed-by": (
+                                        "crowdsec-cilium-bouncer"
+                                    )
+                                }
+                            }
+                        }
+                    ],
+                    "toPorts": [
+                        {
+                            "ports": [
+                                {"port": str(VINTS_PORT), "protocol": "TCP"},
+                                {"port": str(VINTS_PORT), "protocol": "UDP"},
+                            ]
+                        }
+                    ],
+                }
+            ],
+        },
+        opts=pulumi.ResourceOptions(depends_on=[namespace, vints_standin]),
+    )
+
     # Zero replicas when nobody is playing; wake on the first packet, and stay up
     # while the stand-in holds a client session (a cold start outlives the packet
     # window, and an idle player still holds the session).

@@ -1,9 +1,9 @@
 """Cluster infra: SUC, kube-vip, LINSTOR, cert-manager, monitoring, Renovate."""
 
 import os
-import urllib.request
 from typing import Optional, cast
 
+import cilium_gateway
 import cilium_lb
 import crowdsec
 import forgejo
@@ -382,78 +382,6 @@ kube_vip = k8s.helm.v3.Release(
 # announcements replace kube-vip-lb and kube-vip-cloud-provider; the control-plane
 # `kube_vip` release above stays for the API VIP.
 cilium_pool, cilium_l2 = cilium_lb.register()
-
-
-# k3s ships traefik as a packaged HelmChart; this merges extra values into it.
-traefik_config = CustomResource(
-    "traefik-chart-config",
-    api_version="helm.cattle.io/v1",
-    kind="HelmChartConfig",
-    metadata={"name": "traefik", "namespace": "kube-system"},
-    spec={
-        "valuesContent": """deployment:
-  replicas: 2
-affinity:
-  nodeAffinity:
-    requiredDuringSchedulingIgnoredDuringExecution:
-      nodeSelectorTerms:
-        - matchExpressions:
-            - key: node-role.kubernetes.io/control-plane
-              operator: DoesNotExist
-topologySpreadConstraints:
-  - maxSkew: 1
-    topologyKey: kubernetes.io/hostname
-    whenUnsatisfiable: DoNotSchedule
-    labelSelector:
-      matchLabels:
-        app.kubernetes.io/name: traefik
-resources:
-  requests:
-    cpu: 50m
-    memory: 112Mi
-  limits:
-    memory: 256Mi
-# Local: the VIP holder is a worker with a local replica, so no masquerade and
-# the real client IP survives to Traefik.
-service:
-  spec:
-    externalTrafficPolicy: Local
-# crowdsec parses these.
-accessLog:
-  enabled: true
-  format: common
-experimental:
-  plugins:
-    crowdsec-bouncer:
-      moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
-      version: v1.8.1
-# Entrypoint-level: covers every router.
-ports:
-  web:
-    http:
-      middlewares:
-        - kube-system-crowdsec-bouncer@kubernetescrd
-  websecure:
-    http:
-      middlewares:
-        - kube-system-crowdsec-bouncer@kubernetescrd
-""",
-    },
-)
-
-
-# One eviction at a time: with Local policy the VIP holder must keep a replica.
-traefik_pdb = k8s.policy.v1.PodDisruptionBudget(
-    "traefik-pdb",
-    metadata={"name": "traefik", "namespace": "kube-system"},
-    spec=k8s.policy.v1.PodDisruptionBudgetSpecArgs(
-        max_unavailable=1,
-        selector=k8s.meta.v1.LabelSelectorArgs(
-            match_labels={"app.kubernetes.io/name": "traefik"}
-        ),
-    ),
-    opts=ResourceOptions(depends_on=[traefik_config]),
-)
 
 
 # Piraeus operator first
@@ -923,7 +851,7 @@ letsencrypt_dns = _acme_issuer(
     "https://acme-v02.api.letsencrypt.org/directory",
 )
 
-# Wildcard cert in Traefik ns.
+# Wildcard cert in kube-system; the Cilium Gateway serves it.
 wildcard_cert = CustomResource(
     "wildcard-lenatin-org",
     api_version="cert-manager.io/v1",
@@ -938,15 +866,8 @@ wildcard_cert = CustomResource(
     opts=ResourceOptions(depends_on=[letsencrypt_dns]),
 )
 
-# All Ingresses use the wildcard.
-traefik_default_tls = CustomResource(
-    "traefik-default-tls-store",
-    api_version="traefik.io/v1alpha1",
-    kind="TLSStore",
-    metadata={"name": "default", "namespace": "kube-system"},
-    spec={"defaultCertificate": {"secretName": "wildcard-lenatin-org-tls"}},
-    opts=ResourceOptions(depends_on=[wildcard_cert]),
-)
+# Cilium Gateway serves the wildcard certificate; routes live in app namespaces.
+gateway = cilium_gateway.register(depends_on=[wildcard_cert])
 
 # musl treats SERVFAIL as fatal, so pin mqtt.lenatin.org to the broker VIP.
 MOSQUITTO_TLS_HOST = "mqtt.lenatin.org"
@@ -967,39 +888,6 @@ coredns_custom = k8s.core.v1.ConfigMap(
     "coredns-custom",
     metadata={"name": "coredns-custom", "namespace": "kube-system"},
     data={"lenatin.server": COREDNS_LENATIN_SERVER},
-)
-
-# Cloudflare origin lock-down.
-_CF_ORIGIN_PULL_CA_URL = (
-    "https://developers.cloudflare.com/ssl/static/authenticated_origin_pull_ca.pem"
-)
-_cf_ca_request = urllib.request.Request(
-    _CF_ORIGIN_PULL_CA_URL, headers={"User-Agent": "curl/8"}
-)
-with urllib.request.urlopen(
-    _cf_ca_request, timeout=60
-) as _cf_ca_response:  # nosec B310 # fixed https URL
-    CLOUDFLARE_ORIGIN_PULL_CA = _cf_ca_response.read().decode()
-
-cloudflare_origin_pull_ca = k8s.core.v1.Secret(
-    "cloudflare-origin-pull-ca",
-    metadata={"name": "cloudflare-origin-pull-ca", "namespace": "kube-system"},
-    string_data={"ca.crt": CLOUDFLARE_ORIGIN_PULL_CA},
-)
-
-cloudflare_origin_pull = CustomResource(
-    "cloudflare-origin-pull",
-    api_version="traefik.io/v1alpha1",
-    kind="TLSOption",
-    metadata={"name": "default", "namespace": "kube-system"},
-    spec={
-        "minVersion": "VersionTLS12",
-        "clientAuth": {
-            "secretNames": ["cloudflare-origin-pull-ca"],
-            "clientAuthType": "RequireAndVerifyClientCert",
-        },
-    },
-    opts=ResourceOptions(depends_on=[cloudflare_origin_pull_ca]),
 )
 
 # DDNS for www.lenatin.org.
@@ -2052,12 +1940,12 @@ subnet_router = CustomResource(
     opts=ResourceOptions(depends_on=[tailscale_operator]),
 )
 
-# Needs the CP tolerations: traefik logs live on the servers.
+# Needs the CP tolerations: Cilium Envoy runs on every node, servers included.
 crowdsec.register(CONTROL_PLANE_TOLERATIONS)
 # Dependency bot; independent of everything above.
 renovate.register()
-# Git forge; needs the wildcard cert (above) for its hostname route.
-forgejo.register()
+# Git forge; its HTTPRoutes attach to the shared Cilium Gateway.
+forgejo.register(gateway)
 
 
 # Emits pko_stack_synced: main vs each stack's lastSuccessfulCommit.

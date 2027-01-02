@@ -126,7 +126,6 @@ PASEO_READ_API_GROUPS = [
     "groupsnapshot.storage.k8s.io",
     "helm.cattle.io",
     "http.keda.sh",
-    "hub.traefik.io",
     "internal.linstor.linbit.com",
     "k3s.cattle.io",
     "keda.sh",
@@ -143,7 +142,6 @@ PASEO_READ_API_GROUPS = [
     "storage.k8s.io",
     "storagemigration.k8s.io",
     "tailscale.com",
-    "traefik.io",
     "upgrade.cattle.io",
     "volsync.backube",
 ]
@@ -213,15 +211,6 @@ with open(os.path.join(_POD_SCRIPTS, "paseo-init.sh")) as f:
 # PostStart: registers repos.
 with open(os.path.join(_POD_SCRIPTS, "paseo-register-projects.sh")) as f:
     PASEO_REGISTER_SCRIPT = f.read()
-
-
-def _paseo_route():
-    "Hostname route at the interceptor."
-    return {
-        "match": f"Host(`{PASEO_HOST}`)",
-        "kind": "Rule",
-        "services": [{"name": INTERCEPTOR_SERVICE, "port": INTERCEPTOR_PORT}],
-    }
 
 
 def register(namespace):
@@ -655,7 +644,7 @@ def register(namespace):
                 # Bare VIP: scoped to its own IP. A hostless "/" here would also
                 # match every other VIP routed through the shared interceptor.
                 {"hosts": [PASEO_LB_IP], "paths": [{"value": "/"}]},
-                # Hostname via Traefik.
+                # Hostname via Cilium Gateway.
                 {"hosts": [PASEO_HOST], "paths": [{"value": "/"}]},
             ],
             "scalingMetric": {"concurrency": {"targetValue": 10}},
@@ -705,55 +694,62 @@ def register(namespace):
         opts=pulumi.ResourceOptions(depends_on=[namespace, paseo, paseo_route]),
     )
 
-    # Plain http redirects to https on the hostname.
-    paseo_redirect = CustomResource(
-        "paseo-https-redirect",
-        api_version="traefik.io/v1alpha1",
-        kind="Middleware",
-        metadata=ObjectMetaArgs(name="paseo-https-redirect", namespace=KEDA_NAMESPACE),
-        spec={"redirectScheme": {"scheme": "https", "permanent": True}},
-        opts=pulumi.ResourceOptions(depends_on=[paseo_vip]),
-    )
-
-    # The cluster default TLSOption requires a Cloudflare origin-pull client cert,
-    # which would break LAN/Tailscale clients once http redirects to https.
-    paseo_tls = CustomResource(
-        "paseo-tls-option",
-        api_version="traefik.io/v1alpha1",
-        kind="TLSOption",
+    # Hostname path via the shared Cilium Gateway; the backend stays in `keda`.
+    CustomResource(
+        "paseo-httproute",
+        api_version="gateway.networking.k8s.io/v1",
+        kind="HTTPRoute",
         metadata=ObjectMetaArgs(name="paseo", namespace=KEDA_NAMESPACE),
-        spec={"minVersion": "VersionTLS12"},
-        opts=pulumi.ResourceOptions(depends_on=[paseo_vip]),
-    )
-
-    # Hostname path. Traefik forbids cross-namespace service refs, so this lives in `keda`.
-    # One IngressRoute per entrypoint: redirect on `web`, serve on `websecure`.
-    paseo_ingress_web = CustomResource(
-        "paseo-ingressroute-web",
-        api_version="traefik.io/v1alpha1",
-        kind="IngressRoute",
-        metadata=ObjectMetaArgs(name="paseo-web", namespace=KEDA_NAMESPACE),
         spec={
-            "entryPoints": ["web"],
-            "routes": [
+            "parentRefs": [
                 {
-                    **_paseo_route(),
-                    "middlewares": [{"name": "paseo-https-redirect"}],
+                    "name": "lenatin",
+                    "namespace": "kube-system",
+                    "sectionName": "websecure",
+                }
+            ],
+            "hostnames": [PASEO_HOST],
+            "rules": [
+                {
+                    "matches": [{"path": {"type": "PathPrefix", "value": "/"}}],
+                    "backendRefs": [
+                        {"name": INTERCEPTOR_SERVICE, "port": INTERCEPTOR_PORT}
+                    ],
                 }
             ],
         },
-        opts=pulumi.ResourceOptions(depends_on=[paseo_redirect]),
+        opts=pulumi.ResourceOptions(depends_on=[paseo_vip]),
     )
 
-    paseo_ingress = CustomResource(
-        "paseo-ingressroute",
-        api_version="traefik.io/v1alpha1",
-        kind="IngressRoute",
-        metadata=ObjectMetaArgs(name="paseo", namespace=KEDA_NAMESPACE),
+    CustomResource(
+        "paseo-httproute-web",
+        api_version="gateway.networking.k8s.io/v1",
+        kind="HTTPRoute",
+        metadata=ObjectMetaArgs(name="paseo-web", namespace=KEDA_NAMESPACE),
         spec={
-            "entryPoints": ["websecure"],
-            "routes": [_paseo_route()],
-            "tls": {"options": {"name": "paseo"}},
+            "parentRefs": [
+                {
+                    "name": "lenatin",
+                    "namespace": "kube-system",
+                    "sectionName": "web",
+                }
+            ],
+            "hostnames": [PASEO_HOST],
+            "rules": [
+                {
+                    "matches": [{"path": {"type": "PathPrefix", "value": "/"}}],
+                    "filters": [
+                        {
+                            "type": "RequestRedirect",
+                            "requestRedirect": {
+                                "scheme": "https",
+                                "statusCode": 301,
+                                "port": 443,
+                            },
+                        }
+                    ],
+                }
+            ],
         },
-        opts=pulumi.ResourceOptions(depends_on=[paseo_tls]),
+        opts=pulumi.ResourceOptions(depends_on=[paseo_vip]),
     )

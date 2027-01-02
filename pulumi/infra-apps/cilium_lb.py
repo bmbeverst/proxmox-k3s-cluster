@@ -38,7 +38,7 @@ _CONFIG_KEY = "enableCiliumLB"
 _cfg = pulumi.Config()
 ENABLED = _cfg.get_bool(_CONFIG_KEY) or False
 
-# Cover every pinned VIP: old kube-vip range (.61-.80) plus traefik .60, ghost .90,
+# Cover every pinned VIP: old kube-vip range (.61-.80) plus gateway .60, ghost .90,
 # vints .91. Excludes the API VIP .99 (owned by kube-vip control plane).
 POOL_BLOCKS = [
     {"start": "10.10.1.60", "stop": "10.10.1.80"},

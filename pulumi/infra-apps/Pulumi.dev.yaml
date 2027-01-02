@@ -22,8 +22,6 @@ config:
     secure: AAABAPbiW/2nTVtIIeW1bpnFLgJVS3LSvfyr2O7Y49dxrWTVGDfYxlzBtYVsHLJNDJmpWSAX7JzYs1MFS9t7mlbUFLehuTAt1tADr/Q8LWXDk8vP48qtLMvvCRM+sGBeHbHx4bKnYPt8eQyn5QZ+j7h4PESYZ5NFIavvLOLqrUE=
   infra-apps:crowdsecRegistrationToken:
     secure: AAABAG+nnmcAtrXGdJ2dLISwF3hXQiPnyKXuK01F+YqvvbBjX0SWtp5DDdetCWQ5UhI8JVb1x2AIsPrYDQ54xQszyAixMAJUYx2gkvtgegqe0LrgDvtbK8HLhCAU2Dtt
-  infra-apps:crowdsecTraefikBouncerKey:
-    secure: AAABAMsNc8zNliUQiJukmDFyx9q2At5atM+JkGf/zGYHavI3FpVFbQGvFMs/0OES3jAS6nI0Vk+/MfTF5/MQpDpqm/KwQehFBpom6vN1BYO3NIDzFUmjVtx1nxkcynGs
   infra-apps:crowdsecFirewallBouncerKey:
     secure: AAABAJCvUOk3btN5oV5GljRbxjHdl8FVV+BXm5Dqnl1fxc+TAcyVEDJ455ThYMH7lJ6N76/uP5hbKQ1rVfkWrcHQAVGyfS/CgOBMJhaokexrhHir2wk7dlqgEL2vTJN2
   infra-apps:crowdsecEnrollKey:

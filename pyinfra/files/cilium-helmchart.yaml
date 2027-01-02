@@ -18,7 +18,11 @@ spec:
   # memory-pressured.
   bootstrap: false
   valuesContent: |-
-    # Phase 4: Cilium LB IPAM + L2 announcements replace kube-vip-lb/kvcp.
+    # Phase 5: Gateway API ingress with Envoy access logs for CrowdSec.
+    gatewayAPI:
+      enabled: true
+      gatewayClass:
+        create: false
     ipam:
       mode: cluster-pool
       operator:
@@ -46,9 +50,14 @@ spec:
       enabled: true
     policyEnforcementMode: "default"
     envoy:
-      # 1.20.6 defaults the standalone hostNetwork Envoy DS on for new installs;
-      # leave it off until phase 5 needs L7/Gateway.
-      enabled: false
+      enabled: true
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 500m
+          memory: 256Mi
     prometheus:
       enabled: true
     hubble:

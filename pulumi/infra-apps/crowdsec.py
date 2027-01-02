@@ -1,4 +1,4 @@
-"""CrowdSec on k3s: LAPI + log agent, Traefik bouncer, node firewall bouncer."""
+"""CrowdSec on k3s: LAPI + log agent, Cilium bouncer, node firewall bouncer."""
 
 import base64
 import json
@@ -58,8 +58,8 @@ ACQUISITION = [
     # containerd's in-place rotation (one dead tail per rotation).
     {
         "namespace": "kube-system",
-        "podName": "traefik-*",
-        "program": "traefik",
+        "podName": "cilium-envoy-*",
+        "program": "envoy",
         "poll_without_inotify": True,
     },
     # The game stand-in writes Cilium-Gateway-shaped JSON, and the hub's envoy
@@ -71,15 +71,11 @@ ACQUISITION = [
         "poll_without_inotify": True,
     },
 ]
-COLLECTIONS = "crowdsecurity/traefik"
+COLLECTIONS = "crowdsecurity/base-http-scenarios"
 # The entrypoint installs COLLECTIONS/PARSERS as a single quoted argument, so no
 # separator can carry two names: the envoy parser needs its own variable.
 PARSERS = "yanis-kouidri/envoy-logs"
-# Static references need the namespace prefix Traefik adds internally.
-BOUNCER_MIDDLEWARE = "crowdsec-bouncer"
-BOUNCER_MIDDLEWARE_REF = f"kube-system-{BOUNCER_MIDDLEWARE}@kubernetescrd"
 KEYS_SECRET = "crowdsec-keys"
-BOUNCER_KEY_SECRET = "crowdsec-bouncer-key"
 ENROLL_INSTANCE_NAME = "lenatin-k3s"
 ENROLL_TAGS = "k8s linux k3s homelab"
 LAPI_URL = f"crowdsec-service.{NAMESPACE}.svc.cluster.local:8080"
@@ -112,7 +108,6 @@ def _secret_key_ref(secret, key):
 
 def _keys_secret_data():
     data = {
-        "BOUNCER_KEY_traefik": _cfg.require_secret("crowdsecTraefikBouncerKey"),
         "BOUNCER_KEY_firewall": _cfg.require_secret("crowdsecFirewallBouncerKey"),
     }
     # Console enrollment is optional: without the key the engine still works.
@@ -123,8 +118,10 @@ def _keys_secret_data():
 
 def _lapi_env():
     env = [
-        {"name": name, "valueFrom": _secret_key_ref(KEYS_SECRET, name)}
-        for name in ("BOUNCER_KEY_traefik", "BOUNCER_KEY_firewall")
+        {
+            "name": "BOUNCER_KEY_firewall",
+            "valueFrom": _secret_key_ref(KEYS_SECRET, "BOUNCER_KEY_firewall"),
+        }
     ] + [
         {
             "name": "BOUNCER_KEY_cilium",
@@ -271,7 +268,7 @@ def register(control_plane_tolerations):
         opts=ResourceOptions(depends_on=[release]),
     )
 
-    k8s.helm.v3.Release(
+    cilium_bouncer = k8s.helm.v3.Release(
         "crowdsec-cilium-bouncer",
         k8s.helm.v3.ReleaseArgs(
             chart="oci://ghcr.io/hydazz/charts/crowdsec-cilium-bouncer",
@@ -293,31 +290,41 @@ def register(control_plane_tolerations):
         opts=ResourceOptions(depends_on=[release, cilium_bouncer_key]),
     )
 
-    # Key by reference, so it never lands in the Middleware spec.
-    bouncer_key = k8s.core.v1.Secret(
-        BOUNCER_KEY_SECRET,
-        metadata={"name": BOUNCER_KEY_SECRET, "namespace": "kube-system"},
-        string_data={"lapiKey": _cfg.require_secret("crowdsecTraefikBouncerKey")},
-    )
-
     CustomResource(
-        "traefik-crowdsec-bouncer",
-        api_version="traefik.io/v1alpha1",
-        kind="Middleware",
-        metadata={"name": BOUNCER_MIDDLEWARE, "namespace": "kube-system"},
+        "crowdsec-gateway-bouncer",
+        api_version="cilium.io/v2",
+        kind="CiliumClusterwideNetworkPolicy",
+        metadata={"name": "crowdsec-gateway"},
         spec={
-            "plugin": {
-                "crowdsec-bouncer": {
-                    "enabled": True,
-                    "crowdsecMode": "stream",
-                    "crowdsecLapiScheme": "http",
-                    "crowdsecLapiHost": LAPI_URL,
-                    "crowdsecLapiKey": f"urn:k8s:secret:{BOUNCER_KEY_SECRET}:lapiKey",
+            "endpointSelector": {
+                "matchExpressions": [
+                    {"key": "reserved:ingress", "operator": "Exists"},
+                ]
+            },
+            "enableDefaultDeny": {"ingress": False},
+            "ingressDeny": [
+                {
+                    "fromCIDRSet": [
+                        {
+                            "cidrGroupSelector": {
+                                "matchLabels": {
+                                    "app.kubernetes.io/managed-by": "crowdsec-cilium-bouncer"
+                                }
+                            }
+                        }
+                    ],
+                    "toPorts": [
+                        {
+                            "ports": [
+                                {"port": "80", "protocol": "TCP"},
+                                {"port": "443", "protocol": "TCP"},
+                            ]
+                        }
+                    ],
                 }
-            }
+            ],
         },
-        # Not gated on the release: a missing middleware drops every router.
-        opts=ResourceOptions(depends_on=[bouncer_key]),
+        opts=ResourceOptions(depends_on=[cilium_bouncer]),
     )
 
     registry_creds = k8s.core.v1.Secret(

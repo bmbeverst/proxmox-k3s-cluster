@@ -19,9 +19,10 @@ systemReserved:
 node-taint:
   - "node-role.kubernetes.io/control-plane:NoSchedule"
 
-# kube-vip owns LB VIPs; server-only keys, agents reject them.
+# kube-vip owns the API VIP; Cilium Gateway owns ingress.
 disable:
   - servicelb
+  - traefik
 
 # Cilium owns the CNI, network policy and service load balancing.
 flannel-backend: none
