@@ -38,10 +38,12 @@ _CONFIG_KEY = "enableCiliumLB"
 _cfg = pulumi.Config()
 ENABLED = _cfg.get_bool(_CONFIG_KEY) or False
 
-# Same range the `kubevip` ConfigMap carried (`range-global`), so every pinned VIP keeps
-# the IP it has today. Avoids the out-of-range pins `.60/.90/.91/.99`.
-POOL_START = "10.10.1.61"
-POOL_STOP = "10.10.1.80"
+# Cover every pinned VIP: old kube-vip range (.61-.80) plus traefik .60, ghost .90,
+# vints .91. Excludes the API VIP .99 (owned by kube-vip control plane).
+POOL_BLOCKS = [
+    {"start": "10.10.1.60", "stop": "10.10.1.80"},
+    {"start": "10.10.1.90", "stop": "10.10.1.91"},
+]
 
 # Cilium answers ARP on this interface, matching kube-vip's `vip_interface=eth0`.
 L2_INTERFACE = "^eth0$"
@@ -57,11 +59,9 @@ def _pool() -> Optional[CustomResource]:
         kind="CiliumLoadBalancerIPPool",
         metadata={"name": "lenatin-lb"},
         spec={
-            # One independent block; `start`/`stop` must be one sequence item (docs caution).
-            "blocks": [{"start": POOL_START, "stop": POOL_STOP}],
+            "blocks": POOL_BLOCKS,
             # Every VIP in this repo pins `spec.loadBalancerIP`, which LB IPAM honours, so
-            # selection is deterministic. First/last IPs of a block stay reserved, which is
-            # why the range matches kube-vip's and not a wider /24.
+            # selection is deterministic.
         },
     )
 

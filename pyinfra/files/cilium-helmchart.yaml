@@ -18,7 +18,7 @@ spec:
   # memory-pressured.
   bootstrap: false
   valuesContent: |-
-    # Phase 3: Cilium replaces kube-proxy; phase 4 flips l2announcements.
+    # Phase 4: Cilium LB IPAM + L2 announcements replace kube-vip-lb/kvcp.
     ipam:
       mode: cluster-pool
       operator:
@@ -42,8 +42,8 @@ spec:
     k8sServiceHost: "10.10.1.99"
     k8sServicePort: "6443"
     l2announcements:
-      # Requires kubeProxyReplacement=true; enabled in phase 4 only.
-      enabled: false
+      # Requires kubeProxyReplacement=true; CiliumL2AnnouncementPolicy announces VIPs.
+      enabled: true
     policyEnforcementMode: "default"
     envoy:
       # 1.20.6 defaults the standalone hostNetwork Envoy DS on for new installs;
