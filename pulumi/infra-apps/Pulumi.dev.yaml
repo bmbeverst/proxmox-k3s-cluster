@@ -35,3 +35,4 @@ config:
     secure: AAABAGLe6s6m1LXEQVR7N+OATb32JRrtbiaxXkRLbPkXRUvi6c3fsndUe7GLCOvankK0UlN1aknJo/ks6D/9CQ==
   infra-apps:forgejoSecretKey:
     secure: AAABALrsGmXbZXHg9zSuRQGxL3Ps6wyossMZrIu5hB3c8YT4HKPNeQXm6HUtXWGmK9s4GC/qSbRZYqQ2p9yAxr/R5iT8lypULqGivybGdFY=
+  infra-apps:enableCiliumLB: "true"

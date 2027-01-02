@@ -428,6 +428,13 @@ kube_vip_lb = k8s.helm.v3.Release(
                     }
                 }
             },
+            # DaemonSets have no scale subresource; an impossible selector parks
+            # kube-vip-lb before Cilium's L2 announcers are created.
+            **(
+                {"nodeSelector": {"kube-vip-lb": "disabled"}}
+                if cilium_lb.ENABLED
+                else {}
+            ),
             "env": {
                 "vip_interface": "eth0",
                 "vip_arp": "true",
@@ -457,7 +464,7 @@ kube_vip_lb = k8s.helm.v3.Release(
 # `infra-apps:enableCiliumLB`, default off, so this is a deliberate cutover rather than
 # something that fires on the next unrelated apply. When enabled and verified, delete the
 # two kube-vip pieces above (keeping the control-plane `kube_vip` release — the API VIP).
-cilium_pool, cilium_l2 = cilium_lb.register()
+cilium_pool, cilium_l2 = cilium_lb.register(depends_on=[kube_vip_lb])
 
 
 # k3s ships traefik as a packaged HelmChart; this merges extra values into it.
