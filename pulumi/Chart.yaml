@@ -51,3 +51,6 @@ dependencies:
   - name: crowdsec
     repository: https://crowdsecurity.github.io/helm-charts
     version: 0.24.3
+  - name: crowdsec-cilium-bouncer
+    repository: oci://ghcr.io/hydazz/charts
+    version: 0.2.0

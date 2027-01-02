@@ -32,6 +32,7 @@ with open(
 ) as f:
     _RENDER_CFB_CONFIG = f.read()
 PULL_SECRET = "crowdsec-regcred"
+CILIUM_BOUNCER_SECRET = "crowdsec-cilium-bouncer"
 # Chart 0.24.3 always registers the agent machine; replays fail with "already exist".
 _AGENT_INIT_SCRIPT = """\
 set -eu
@@ -124,6 +125,11 @@ def _lapi_env():
     env = [
         {"name": name, "valueFrom": _secret_key_ref(KEYS_SECRET, name)}
         for name in ("BOUNCER_KEY_traefik", "BOUNCER_KEY_firewall")
+    ] + [
+        {
+            "name": "BOUNCER_KEY_cilium",
+            "valueFrom": _secret_key_ref(CILIUM_BOUNCER_SECRET, "api-key"),
+        }
     ]
     if _ENROLL_KEY is not None:
         env += [
@@ -171,6 +177,14 @@ def register(control_plane_tolerations):
         KEYS_SECRET,
         metadata={"name": KEYS_SECRET, "namespace": NAMESPACE},
         string_data=_keys_secret_data(),
+        opts=ResourceOptions(depends_on=[namespace]),
+    )
+
+    # Cilium-native ban publisher; policies reference its crowdsec-* CIDR groups.
+    cilium_bouncer_key = k8s.core.v1.Secret(
+        "crowdsec-cilium-bouncer-key",
+        metadata={"name": CILIUM_BOUNCER_SECRET, "namespace": NAMESPACE},
+        string_data={"api-key": _cfg.require_secret("crowdsecCiliumBouncerKey")},
         opts=ResourceOptions(depends_on=[namespace]),
     )
 
@@ -231,7 +245,7 @@ def register(control_plane_tolerations):
             },
             timeout=600,
         ),
-        opts=ResourceOptions(depends_on=[namespace, keys]),
+        opts=ResourceOptions(depends_on=[namespace, keys, cilium_bouncer_key]),
     )
 
     # Make the chart's agent registration idempotent across pod restarts.
@@ -255,6 +269,28 @@ def register(control_plane_tolerations):
             )
         ),
         opts=ResourceOptions(depends_on=[release]),
+    )
+
+    k8s.helm.v3.Release(
+        "crowdsec-cilium-bouncer",
+        k8s.helm.v3.ReleaseArgs(
+            chart="oci://ghcr.io/hydazz/charts/crowdsec-cilium-bouncer",
+            version=_chart_deps["crowdsec-cilium-bouncer"]["version"],
+            namespace=NAMESPACE,
+            values={
+                "crowdsec": {
+                    "url": f"http://crowdsec-service.{NAMESPACE}.svc.cluster.local:8080",
+                    "existingSecret": CILIUM_BOUNCER_SECRET,
+                    "existingSecretKey": "api-key",
+                },
+                "resources": {
+                    "requests": {"cpu": "10m", "memory": "32Mi"},
+                    "limits": {"memory": "128Mi"},
+                },
+            },
+            timeout=600,
+        ),
+        opts=ResourceOptions(depends_on=[release, cilium_bouncer_key]),
     )
 
     # Key by reference, so it never lands in the Middleware spec.

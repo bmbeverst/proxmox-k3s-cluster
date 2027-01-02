@@ -36,3 +36,5 @@ config:
   infra-apps:forgejoSecretKey:
     secure: AAABALrsGmXbZXHg9zSuRQGxL3Ps6wyossMZrIu5hB3c8YT4HKPNeQXm6HUtXWGmK9s4GC/qSbRZYqQ2p9yAxr/R5iT8lypULqGivybGdFY=
   infra-apps:enableCiliumLB: "true"
+  infra-apps:crowdsecCiliumBouncerKey:
+    secure: AAABALZav/p0bGr3JiyqHfV7Krvy1YqueAfesDLRKYPwnYkSUKPrCxaE72no1GdmqdiFA3be4K5rl1U4IuuMhVElLaw5epQEn3XOgd8q/bqkXkt/H99sAo9+ZIWB6H8w
