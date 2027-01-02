@@ -135,7 +135,7 @@
           "width": 6,
           "unit": "MB",
           "expr": [
-            "node_memory_MemAvailable_bytes{job=\"omv\"} / 1024 / 1024"
+            "(node_memory_MemAvailable_bytes{job=\"omv\"} + clamp_min(node_zfs_arc_size{job=\"omv\"} - node_zfs_arc_c_min{job=\"omv\"}, 0)) / 1024 / 1024"
           ]
         },
         {
@@ -159,7 +159,7 @@
           "width": 4,
           "unit": "%",
           "expr": [
-            "100 * node_memory_MemAvailable_bytes{job=\"pve\"} / node_memory_MemTotal_bytes{job=\"pve\"}"
+            "100 * (node_memory_MemAvailable_bytes{job=\"pve\"} + clamp_min(node_zfs_arc_size{job=\"pve\"} - node_zfs_arc_c_min{job=\"pve\"}, 0)) / node_memory_MemTotal_bytes{job=\"pve\"}"
           ]
         },
         {
