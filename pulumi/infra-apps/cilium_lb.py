@@ -49,11 +49,10 @@ POOL_BLOCKS = [
 L2_INTERFACE = "^eth0$"
 
 
-def _pool(depends_on) -> Optional[CustomResource]:
+def _pool() -> Optional[CustomResource]:
     """`CiliumLoadBalancerIPPool`: the allocator that replaces `kube-vip-cloud-provider`."""
     if not ENABLED:
         return None
-    opts = ResourceOptions(depends_on=depends_on) if depends_on else None
     return CustomResource(
         "cilium-lb-ipam",
         api_version="cilium.io/v2",
@@ -64,15 +63,13 @@ def _pool(depends_on) -> Optional[CustomResource]:
             # Every VIP in this repo pins `spec.loadBalancerIP`, which LB IPAM honours, so
             # selection is deterministic.
         },
-        opts=opts,
     )
 
 
-def _l2_policy(depends_on) -> Optional[CustomResource]:
+def _l2_policy() -> Optional[CustomResource]:
     """`CiliumL2AnnouncementPolicy`: ARP-announces each VIP, replacing `kube-vip-lb`."""
     if not ENABLED:
         return None
-    opts = ResourceOptions(depends_on=depends_on) if depends_on else None
     return CustomResource(
         "cilium-l2-announcement",
         api_version="cilium.io/v2alpha1",
@@ -95,17 +92,11 @@ def _l2_policy(depends_on) -> Optional[CustomResource]:
             "loadBalancerIPs": True,
             "externalIPs": True,
         },
-        opts=opts,
     )
 
 
-def register(depends_on=None):
-    """Create the Cilium replacement for `kube-vip-lb` + `kube-vip-cloud-provider`.
-
-    The caller parks `kube-vip-lb` first and passes it as `depends_on`, so Cilium does not
-    start announcing until the kube-vip-lb pods are gone (never two ARP responders). The
-    CRDs come from the Cilium install (phase 2-3); until then `ENABLED` stays False.
-    """
+def register():
+    """Create the Cilium replacement for `kube-vip-lb` + `kube-vip-cloud-provider`."""
     if not ENABLED:
         return None, None
-    return _pool(depends_on), _l2_policy(depends_on)
+    return _pool(), _l2_policy()

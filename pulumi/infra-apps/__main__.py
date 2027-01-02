@@ -159,21 +159,6 @@ suc = k8s.yaml.v2.ConfigFile(
     ),
 )
 
-# Assigns pool IPs to LB services.
-# REPLACED IN PHASE 4 by `cilium_lb` (CiliumLoadBalancerIPPool). Do not delete until the
-# Cilium pool is enabled, verified, and the phase-4 VIP acceptance list matches.
-kvcp = k8s.yaml.v2.ConfigFile(
-    "kube-vip-cloud-controller",
-    file=f"https://raw.githubusercontent.com/kube-vip/kube-vip-cloud-provider/{_versions['kvcp_version']}/manifest/kube-vip-cloud-controller.yaml",
-)
-
-# LB IP pool (range-global); avoids VIPs .60/.90/.91/.99.
-kvcp_pool = k8s.core.v1.ConfigMap(
-    "kubevip",
-    metadata={"name": "kubevip", "namespace": "kube-system"},
-    data={"range-global": "10.10.1.61-10.10.1.80"},
-    opts=ResourceOptions(depends_on=[kvcp]),
-)
 server_plan = CustomResource(
     "server-plan",
     api_version="upgrade.cattle.io/v1",
@@ -344,9 +329,7 @@ kured = k8s.helm.v3.Release(
 )
 
 
-# kube-vip: HA control plane and Service LoadBalancer support.
-# STAYS: `cp_enable=true` owns the control-plane API VIP (10.10.1.99), which Cilium does
-# not provide. Only the *Service* LB role (`kube_vip_lb` below) is replaced in phase 4.
+# kube-vip: HA control plane API VIP only (`10.10.1.99`); Cilium owns Service LB.
 kube_vip = k8s.helm.v3.Release(
     "kube-vip",
     k8s.helm.v3.ReleaseArgs(
@@ -395,76 +378,10 @@ kube_vip = k8s.helm.v3.Release(
     ),
 )
 
-# Worker kube-vip: per-service election, real client IPs.
-# REPLACED IN PHASE 4 by `cilium_lb` (CiliumL2AnnouncementPolicy). L2 announcements now
-# honour `externalTrafficPolicy: Local` (Cilium #46399), so the client IP survives without
-# BGP. Delete only after the phase-4 gates pass.
-kube_vip_lb = k8s.helm.v3.Release(
-    "kube-vip-lb",
-    k8s.helm.v3.ReleaseArgs(
-        chart="kube-vip",
-        version=_chart_deps["kube-vip"]["version"],
-        namespace="kube-system",
-        repository_opts=k8s.helm.v3.RepositoryOptsArgs(
-            repo=_chart_deps["kube-vip"]["repository"],
-        ),
-        values={
-            # nameOverride keeps DS/SA/RBAC names off "kube-vip".
-            "nameOverride": "kube-vip-lb",
-            # Workers only.
-            "affinity": {
-                "nodeAffinity": {
-                    "requiredDuringSchedulingIgnoredDuringExecution": {
-                        "nodeSelectorTerms": [
-                            {
-                                "matchExpressions": [
-                                    {
-                                        "key": "node-role.kubernetes.io/control-plane",
-                                        "operator": "DoesNotExist",
-                                    }
-                                ]
-                            }
-                        ]
-                    }
-                }
-            },
-            # DaemonSets have no scale subresource; an impossible selector parks
-            # kube-vip-lb before Cilium's L2 announcers are created.
-            **(
-                {"nodeSelector": {"kube-vip-lb": "disabled"}}
-                if cilium_lb.ENABLED
-                else {}
-            ),
-            "env": {
-                "vip_interface": "eth0",
-                "vip_arp": "true",
-                "vip_subnet": "32",
-                "cp_enable": "false",
-                "svc_enable": "true",
-                "svc_election": "true",
-                "vip_leaderelection": "false",
-                "lb_enable": "false",
-            },
-            "envValueFrom": {
-                "vip_nodename": {"fieldRef": {"fieldPath": "spec.nodeName"}},
-            },
-            "resources": {
-                "requests": {"cpu": "10m", "memory": "48Mi"},
-                "limits": {"cpu": "100m", "memory": "64Mi"},
-            },
-        },
-        timeout=600,
-    ),
-)
-
-
 # Phase 4 (`notes/cilium-plan/phase-4-lb-kubevip-replacement.md`): Cilium LB IPAM + L2
-# announcements are the replacement for `kube_vip_lb` and `kvcp` above. Their CRDs only
-# exist once Cilium runs (phase 2-3) and `kubeProxyReplacement=true` (phase 3). Gated on
-# `infra-apps:enableCiliumLB`, default off, so this is a deliberate cutover rather than
-# something that fires on the next unrelated apply. When enabled and verified, delete the
-# two kube-vip pieces above (keeping the control-plane `kube_vip` release — the API VIP).
-cilium_pool, cilium_l2 = cilium_lb.register(depends_on=[kube_vip_lb])
+# announcements replace kube-vip-lb and kube-vip-cloud-provider; the control-plane
+# `kube_vip` release above stays for the API VIP.
+cilium_pool, cilium_l2 = cilium_lb.register()
 
 
 # k3s ships traefik as a packaged HelmChart; this merges extra values into it.

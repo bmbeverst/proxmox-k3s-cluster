@@ -3,9 +3,6 @@
 # renovate: datasource=github-releases depName=rancher/system-upgrade-controller
 suc_version: v0.21.1
 
-# renovate: datasource=github-releases depName=kube-vip/kube-vip-cloud-provider
-kvcp_version: v0.0.13
-
 # renovate: datasource=docker depName=ghost
 ghost_image_tag: 6.85.2-alpine
 
